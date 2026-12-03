@@ -61,7 +61,7 @@ internal static class EquipmentImpactPatches
         bool show = quality >= 5 && weapon.IsWeapon() && Player.m_localPlayer
             && hit.GetAttacker() == Player.m_localPlayer;
         target.Damage(hit);
-        if (show) EquipmentImpactEffects.Play(point, outward, quality, shield: false);
+        if (show) EquipmentImpactSync.Publish(point, outward, quality, shield: false);
     }
 
     private static void BlockDamage(HitData hit, float amount, Humanoid defender, ItemDrop.ItemData shield)
@@ -74,7 +74,7 @@ internal static class EquipmentImpactPatches
         if (amount <= 0f || defender is not Player player || player != Player.m_localPlayer) return;
         if (shield == null || shield.m_quality < 5 || shield.m_shared.m_itemType != ItemDrop.ItemData.ItemType.Shield) return;
         if (outward == Vector3.zero) outward = player.transform.forward;
-        EquipmentImpactEffects.Play(EquipmentQualityEffects.ShieldContact(player, point, outward),
+        EquipmentImpactSync.Publish(EquipmentQualityEffects.ShieldContact(player, point, outward),
             outward, shield.m_quality, shield: true);
     }
 }

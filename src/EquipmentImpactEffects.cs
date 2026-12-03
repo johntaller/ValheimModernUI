@@ -5,6 +5,7 @@ namespace ValheimNewUI;
 
 internal sealed class EquipmentImpactEffects : MonoBehaviour
 {
+    internal const float ViewDistance = 64f;
     private const float ArcWidth = 0.062f;
     private const int RingSegments = 24;
     private static EquipmentImpactEffects instance;
@@ -30,7 +31,7 @@ internal sealed class EquipmentImpactEffects : MonoBehaviour
     internal static void Play(Vector3 point, Vector3 outward, int quality, bool shield)
     {
         var camera = GameCamera.instance;
-        if (!camera || !((point - camera.transform.position).sqrMagnitude <= 64f * 64f)) return;
+        if (!camera || !((point - camera.transform.position).sqrMagnitude <= ViewDistance * ViewDistance)) return;
         if (!instance)
         {
             var material = EquipmentQualityEffects.GetParticleMaterial();
