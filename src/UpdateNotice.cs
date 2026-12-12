@@ -50,10 +50,11 @@ internal sealed class UpdateNotice : IDisposable
     internal IEnumerator Check()
     {
         if (!enabled.Value) yield break;
-        var releases = new List<JToken>();
+        var releases = new UpdateRelease.Search(Installed);
         float deadline = Time.realtimeSinceStartup + CheckTimeout;
         for (int page = 1; ; page++)
         {
+            if (!enabled.Value) yield break;
             float remaining = deadline - Time.realtimeSinceStartup;
             if (remaining <= 0)
             {
@@ -65,12 +66,13 @@ internal sealed class UpdateNotice : IDisposable
             yield return operation;
             try
             {
+                if (!enabled.Value) yield break;
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     log.LogInfo($"Update check skipped: {request.error}");
                     yield break;
                 }
-                releases.AddRange(JArray.Parse(request.downloadHandler.text));
+                releases.AddPage(JArray.Parse(request.downloadHandler.text));
                 if (!UpdateRelease.HasNextPage(request.GetResponseHeader("Link"))) break;
             }
             catch (Exception ex)
@@ -83,7 +85,7 @@ internal sealed class UpdateNotice : IDisposable
                 ReleaseRequest();
             }
         }
-        release = UpdateRelease.Find(releases, Installed, skipped.Value);
+        release = releases.Result(skipped.Value);
         if (release != null) log.LogInfo($"Update available: {release.Version} (installed {Installed}).");
         else log.LogInfo($"No update to show (installed {Installed}).");
     }
@@ -171,7 +173,7 @@ internal sealed class UpdateNotice : IDisposable
         HudStyle.Center(panel.rectTransform, 0, 0, 560, 236);
 
         var title = MenuStyle.Label(panel.transform, "Title", HudStyle.BrandFont(font),
-            MenuStyle.Translate("Update available", "Доступно обновление"), 26, ItemUi.Accent);
+            MenuStyle.Translate("Update available", "Р”РѕСЃС‚СѓРїРЅРѕ РѕР±РЅРѕРІР»РµРЅРёРµ"), 26, ItemUi.Accent);
         title.fontStyle = FontStyles.Normal;
         CraftingMenu.Put(title.rectTransform, 26, 18, 26, 36);
         var rule = ItemUi.Image(panel.transform, "Rule", art["meter-fill"]);
@@ -180,7 +182,7 @@ internal sealed class UpdateNotice : IDisposable
 
         var text = MenuStyle.Label(panel.transform, "Text", font, MenuStyle.Translate(
                 $"Valheim Modern UI <color=#E8BC77>{release.Version}</color> is out.\nYou have {Installed}.",
-                $"Вышла Valheim Modern UI <color=#E8BC77>{release.Version}</color>.\nУ вас установлена {Installed}."),
+                $"Р’С‹С€Р»Р° Valheim Modern UI <color=#E8BC77>{release.Version}</color>.\nРЈ РІР°СЃ СѓСЃС‚Р°РЅРѕРІР»РµРЅР° {Installed}."),
             18, ItemUi.Ink, TextAlignmentOptions.TopLeft);
         text.textWrappingMode = TextWrappingModes.Normal;
         text.richText = true;
@@ -188,9 +190,9 @@ internal sealed class UpdateNotice : IDisposable
 
         var buttons = ItemUi.Rect(panel.transform, "Buttons");
         CraftingMenu.Put(buttons, 24, 166, 24, 44);
-        var download = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Download", "Скачать"), Download, out _, 17);
-        laterButton = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Later", "Позже"), Close, out _, 17);
-        var skip = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Skip version", "Пропустить версию"), Skip, out _, 17);
+        var download = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Download", "РЎРєР°С‡Р°С‚СЊ"), Download, out _, 17);
+        laterButton = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Later", "РџРѕР·Р¶Рµ"), Close, out _, 17);
+        var skip = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Skip version", "РџСЂРѕРїСѓСЃС‚РёС‚СЊ РІРµСЂСЃРёСЋ"), Skip, out _, 17);
         skip.name = "SkipVersion";
         laterButton.name = "Later";
         download.name = "Download";

@@ -43,6 +43,17 @@ if (release?.Page != "https://github.com/johntaller/valheim-modern-ui/releases/t
 Console.WriteLine("PASS fixed repository release link");
 passed++;
 
+var search = new UpdateRelease.Search("1.0.0");
+search.AddPage(new JArray(Release("1.2.0"), Release("2.0.0-rc.1", true)));
+search.AddPage(new JArray(Release("1.4.0"), Release("2.0.0", draft: true)));
+search.AddPage(new JArray(Release("1.3.0")));
+if (search.Result(null)?.Version != "1.4.0") throw new Exception("Lost the best version across pages.");
+Console.WriteLine("PASS newest eligible release across pages");
+passed++;
+if (search.Result("v1.4.0") != null) throw new Exception("Skipping must apply across all pages.");
+Console.WriteLine("PASS skipped release suppresses older pages");
+passed++;
+
 if (args.Length != 0)
 {
     if (args.Length != 2) throw new ArgumentException("Pass a GitHub payload path and its expected release tag, or no arguments.");
