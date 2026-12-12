@@ -2,23 +2,28 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace ValheimNewUI;
 
 internal sealed class SkillsPage
 {
+    private const float Gap = 8;
+    private const float MinimumTileWidth = 88;
+    private const int MaximumColumns = 4;
     private readonly Artwork art;
     private readonly TMP_FontAsset font;
-    private readonly JournalScroll list, details;
-    private readonly TextMeshProUGUI summary, name, level, next, description;
-    private readonly Image portrait, levelFill, nextFill;
-    private readonly List<Row> rows = new();
+    private readonly JournalScroll grid;
+    private readonly CanvasGroup input;
+    private readonly SkillHoverCard tooltip;
+    private readonly TextMeshProUGUI summary, empty;
+    private readonly List<SkillTile> tiles = new();
     private readonly Dictionary<Skills.SkillType, Skills.Skill> learned = new();
-    private Player owner;
-    private Skills.SkillType selected;
-    private Skills.SkillDef definition;
-    private float textWidth;
+    private SkillTile hovered, focused, shown;
+    private Selectable skillsTab;
+    private float layoutWidth, showHoverAt;
+    private int count;
     internal readonly RectTransform Root;
 
     internal SkillsPage(Transform parent, Artwork art, TMP_FontAsset font)
@@ -27,157 +32,270 @@ internal sealed class SkillsPage
         this.font = font;
         Root = ItemUi.Rect(parent, "NewUI_Skills");
         ItemUi.Stretch(Root, Vector2.zero, Vector2.zero);
-        summary = JournalUi.Label(Root, "SkillsTotal", font, "", 17, ItemUi.Accent);
-        CraftingMenu.Put(summary.rectTransform, 4, 0, 4, 35);
-        list = new JournalScroll(JournalUi.Split(Root, "SkillsListColumn", 0, 0.53f, 42), art, "SkillsList");
-        var right = JournalUi.Split(Root, "SelectedSkill", 0.53f, 1, 42);
-        var plate = ItemUi.Image(right, "SkillDetailPlate", art["slot"]);
-        ItemUi.Stretch(plate.rectTransform, new Vector2(4, 0), Vector2.zero);
-        details = new JournalScroll(right, art, "SkillDetails");
-        ItemUi.Stretch(details.Root, new Vector2(14, 8), new Vector2(-4, -8));
-        portrait = JournalUi.Icon(details.Content, "SkillPortrait");
-        ItemUi.TopLeft(portrait.rectTransform, 4, 8, 60, 60);
-        name = JournalUi.Label(details.Content, "SelectedSkillName", font, "", 21, ItemUi.Accent);
-        CraftingMenu.Put(name.rectTransform, 72, 10, 4, 28);
-        level = JournalUi.Label(details.Content, "SkillLevel", font, "", 16, ItemUi.Ink);
-        CraftingMenu.Put(level.rectTransform, 72, 40, 4, 25);
-        levelFill = Meter(details.Content, art, "Level", 81, ItemUi.Accent);
-        next = JournalUi.Label(details.Content, "NextLevel", font, "", 14, ItemUi.Ink);
-        CraftingMenu.Put(next.rectTransform, 4, 103, 4, 22);
-        nextFill = Meter(details.Content, art, "Experience", 129, new Color32(155, 204, 170, 255));
-        description = JournalUi.Label(details.Content, "SkillDescription", font, "", 16, ItemUi.Ink, true);
-        description.alignment = TextAlignmentOptions.TopLeft;
+        input = Root.gameObject.AddComponent<CanvasGroup>();
+        summary = JournalUi.Label(Root, "SkillsTotal", font, "", 15, ItemUi.Muted);
+        CraftingMenu.Put(summary.rectTransform, 4, 0, 4, 28);
+        empty = JournalUi.Label(Root, "SkillsEmpty", font, "", 16, ItemUi.Muted);
+        CraftingMenu.Put(empty.rectTransform, 4, 40, 4, 32);
+        grid = new JournalScroll(Root, art, "SkillsGrid");
+        ItemUi.Stretch(grid.Root, Vector2.zero, new Vector2(0, -34));
+        tooltip = new SkillHoverCard(Root, art, font);
         Root.gameObject.SetActive(false);
     }
 
-    internal void Open(Player player)
+    internal void Open(Player player, Selectable tab)
     {
-        if (owner != player)
-        {
-            owner = player;
-            selected = default;
-        }
+        skillsTab = tab;
         Root.gameObject.SetActive(true);
         var skills = player.GetSkills();
         learned.Clear();
         foreach (var skill in skills.GetSkillList()) learned[skill.m_info.m_skill] = skill;
         var definitions = new List<Skills.SkillDef>(skills.m_skills);
+        var names = new Dictionary<Skills.SkillType, string>(definitions.Count);
+        foreach (var definition in definitions)
+            names[definition.m_skill] = JournalUi.Local("$skill_" + definition.m_skill.ToString().ToLowerInvariant());
         definitions.Sort((a, b) =>
         {
             int byLevel = Level(b).CompareTo(Level(a));
-            return byLevel != 0 ? byLevel : StringComparer.CurrentCultureIgnoreCase.Compare(Name(a), Name(b));
+            return byLevel != 0 ? byLevel : StringComparer.CurrentCultureIgnoreCase.Compare(names[a.m_skill], names[b.m_skill]);
         });
-        summary.text = skills.m_useSkillCap
-            ? MenuStyle.Translate($"Total skill levels  {skills.GetTotalSkill():0} / {skills.GetTotalSkillCap():0}",
-                $"Сумма уровней  {skills.GetTotalSkill():0} / {skills.GetTotalSkillCap():0}")
-            : MenuStyle.Translate($"Total skill levels  {skills.GetTotalSkill():0}", $"Сумма уровней  {skills.GetTotalSkill():0}");
-        var current = definitions.Find(d => d.m_skill == selected) ?? (definitions.Count > 0 ? definitions[0] : null);
-        for (int i = 0; i < definitions.Count; i++)
+        string total = skills.GetTotalSkill().ToString("0");
+        if (skills.m_useSkillCap) total += $" / {skills.GetTotalSkillCap():0}";
+        summary.text = MenuStyle.Translate("Total skill levels  ", "Сумма уровней  ") + total;
+        empty.text = MenuStyle.Translate("No skills available", "Навыки недоступны");
+        count = definitions.Count;
+        empty.gameObject.SetActive(count == 0);
+        for (int i = 0; i < count; i++)
         {
-            if (i == rows.Count) rows.Add(new Row(this));
-            rows[i].Bind(definitions[i], i);
+            if (i == tiles.Count) tiles.Add(CreateTile());
+            var definition = definitions[i];
+            learned.TryGetValue(definition.m_skill, out var data);
+            float level = data?.m_level ?? 0;
+            float effective = level;
+            player.GetSEMan().ModifySkillLevel(definition.m_skill, ref effective);
+            int baseLevel = Mathf.FloorToInt(level);
+            int modifier = Mathf.FloorToInt(effective) - baseLevel;
+            float progress = baseLevel >= Skills.c_MaxSkillLevel ? 1 : data?.GetLevelPercentage() ?? 0;
+            tiles[i].Bind(definition, names[definition.m_skill], baseLevel, modifier, progress);
         }
-        for (int i = definitions.Count; i < rows.Count; i++) rows[i].Button.gameObject.SetActive(false);
-        list.SetHeight(definitions.Count * 49, true);
-        Select(current);
-        int currentIndex = definitions.IndexOf(current);
-        if (currentIndex > 0) list.EnsureVisible((RectTransform)rows[currentIndex].Button.transform);
+        for (int i = count; i < tiles.Count; i++) tiles[i].gameObject.SetActive(false);
+        Layout(true);
+        if (count > 0 && ZInput.IsGamepadActive()) tiles[0].Select();
     }
 
-    internal void Refresh()
+    internal void Close()
     {
-        if (textWidth != details.Content.rect.width) LayoutDetails(false);
+        Hover(null);
+        Focus(null);
+        shown = null;
+        tooltip.Hide();
+        Root.gameObject.SetActive(false);
+    }
+
+    internal void Refresh(bool interactive)
+    {
+        input.interactable = input.blocksRaycasts = interactive;
+        if (!interactive) Hover(null);
+        if (layoutWidth != grid.Scroll.viewport.rect.width) Layout(false);
+        var target = hovered ? (Time.unscaledTime >= showHoverAt ? hovered : null) : focused;
+        if (!interactive || !target || !IsVisible(target.Rect))
+        {
+            shown = null;
+            tooltip.Hide();
+            return;
+        }
+        if (shown != target)
+        {
+            shown = target;
+            tooltip.Bind(target);
+        }
+        if (hovered) tooltip.Place(ZInput.pointerPosition);
+        else tooltip.Place(target.Rect);
+    }
+
+    private bool IsVisible(RectTransform tile)
+    {
+        float offset = grid.Content.anchoredPosition.y;
+        float top = -tile.anchoredPosition.y;
+        return top < offset + grid.Scroll.viewport.rect.height && top + tile.rect.height > offset;
     }
 
     private float Level(Skills.SkillDef skill) => learned.TryGetValue(skill.m_skill, out var value) ? value.m_level : 0;
 
-    private static string Name(Skills.SkillDef skill) => JournalUi.Local("$skill_" + skill.m_skill.ToString().ToLowerInvariant());
-
-    private void Select(Skills.SkillDef skill)
+    private SkillTile CreateTile()
     {
-        definition = skill;
-        if (definition == null)
+        var face = ItemUi.Image(grid.Content, "SkillTile", art["slot"]);
+        face.raycastTarget = true;
+        var tile = face.gameObject.AddComponent<SkillTile>();
+        tile.Build(this, face, art, font);
+        grid.Track(tile);
+        return tile;
+    }
+
+    private void Layout(bool reset)
+    {
+        layoutWidth = grid.Scroll.viewport.rect.width;
+        float width = Mathf.Max(1, layoutWidth);
+        int columns = Mathf.Clamp(Mathf.FloorToInt((width + Gap) / (MinimumTileWidth + Gap)), 1, MaximumColumns);
+        float tileWidth = (width - Gap * (columns - 1)) / columns;
+        int rows = (count + columns - 1) / columns;
+        for (int i = 0; i < count; i++)
         {
-            name.text = next.text = level.text = "";
-            description.text = MenuStyle.Translate("No skills available", "Навыки недоступны");
-            JournalUi.Show(portrait, null);
-            levelFill.fillAmount = nextFill.fillAmount = 0;
-            LayoutDetails(true);
-            return;
+            int x = i % columns, y = i / columns;
+            ItemUi.TopLeft(tiles[i].Rect, x * (tileWidth + Gap), y * (SkillTile.Height + Gap), tileWidth, SkillTile.Height);
+            tiles[i].navigation = new Navigation
+            {
+                mode = Navigation.Mode.Explicit,
+                selectOnLeft = x > 0 ? tiles[i - 1] : null,
+                selectOnRight = x < columns - 1 && i + 1 < count ? tiles[i + 1] : null,
+                selectOnUp = y > 0 ? tiles[i - columns] : skillsTab,
+                selectOnDown = y + 1 < rows ? tiles[Mathf.Min(i + columns, count - 1)] : null
+            };
         }
-        selected = definition.m_skill;
-        foreach (var row in rows)
-            ((Image)row.Button.targetGraphic).sprite = art[row.Definition.m_skill == selected ? "selected" : "button"];
-        name.text = Name(definition);
-        JournalUi.Show(portrait, definition.m_icon);
-        float baseLevel = Level(definition);
-        float effective = owner.GetSkills().GetSkillLevel(selected);
-        string bonus = Mathf.Abs(effective - baseLevel) >= 1 ? $" ({effective - baseLevel:+0;-0})" : "";
-        level.text = MenuStyle.Translate($"Level {baseLevel:0}{bonus}", $"Уровень {baseLevel:0}{bonus}");
-        levelFill.fillAmount = baseLevel / Skills.c_MaxSkillLevel;
-        float progress = learned.TryGetValue(selected, out var data) ? Mathf.Clamp01(data.GetLevelPercentage()) : 0;
-        bool maxed = baseLevel >= Skills.c_MaxSkillLevel;
-        next.text = maxed
-            ? MenuStyle.Translate("Maximum level", "Максимальный уровень")
-            : MenuStyle.Translate($"Next level  {progress:P0}", $"До нового уровня  {progress:P0}");
-        nextFill.fillAmount = maxed ? 1 : progress;
-        description.text = JournalUi.Local(definition.m_description);
-        LayoutDetails(true);
+        grid.SetHeight(Mathf.Max(0, rows * (SkillTile.Height + Gap) - Gap), reset);
+        if (focused) grid.EnsureVisible(focused.Rect);
     }
 
-    private void LayoutDetails(bool reset)
+    internal void Hover(SkillTile tile)
     {
-        textWidth = details.Content.rect.width;
-        float height = Mathf.Max(40, description.GetPreferredValues(description.text, Mathf.Max(30, textWidth - 8), 0).y + 6);
-        CraftingMenu.Put(description.rectTransform, 4, 159, 4, height);
-        details.SetHeight(171 + height, reset);
+        if (hovered == tile) return;
+        var previous = hovered;
+        hovered = tile;
+        showHoverAt = Time.unscaledTime + 0.22f;
+        Paint(previous);
+        Paint(tile);
     }
 
-    private static Image Meter(Transform parent, Artwork art, string name, float top, Color tint)
+    internal void Focus(SkillTile tile)
     {
-        var track = ItemUi.Image(parent, name + "Track", art["meter-fill"]);
-        track.color = MenuStyle.Edge;
-        CraftingMenu.Put(track.rectTransform, 4, top, 4, 5);
-        var fill = ItemUi.Image(track.transform, name + "Fill", art["meter-fill"]);
-        fill.color = tint;
-        fill.type = Image.Type.Filled;
-        fill.fillMethod = Image.FillMethod.Horizontal;
+        if (focused == tile) return;
+        if (tile) Hover(null);
+        var previous = focused;
+        focused = tile;
+        Paint(previous);
+        Paint(tile);
+    }
+
+    internal void Exit(SkillTile tile)
+    {
+        if (hovered == tile) Hover(null);
+    }
+
+    internal void Deselect(SkillTile tile)
+    {
+        if (focused == tile) Focus(null);
+    }
+
+    private void Paint(SkillTile tile)
+    {
+        if (tile) tile.Highlight(tile == focused, tile == hovered);
+    }
+}
+
+internal sealed class SkillTile : Selectable
+{
+    internal const float Height = 100;
+    private const float LevelBottomPadding = 9;
+    private SkillsPage page;
+    private Image face, icon, fill, focus;
+    private Sprite normal, highlight;
+    private TextMeshProUGUI skillName, level;
+    internal Skills.SkillDef Definition { get; private set; }
+    internal string Title => skillName.text;
+    internal int Level { get; private set; }
+    internal int EffectiveLevel { get; private set; }
+    internal float Progress => fill.fillAmount;
+    internal RectTransform Rect => (RectTransform)transform;
+
+    internal void Build(SkillsPage owner, Image background, Artwork art, TMP_FontAsset font)
+    {
+        page = owner;
+        face = background;
+        normal = face.sprite;
+        highlight = art["button"];
+        transition = Transition.None;
+        focus = ItemUi.Image(transform, "Focus", art["selected"]);
+        focus.color = new Color(1, 1, 1, 0.48f);
+        ItemUi.Stretch(focus.rectTransform, Vector2.zero, Vector2.zero);
+        focus.enabled = false;
+
+        var track = ItemUi.Image(transform, "ProgressTrack", art["disc"]);
+        track.color = new Color32(99, 112, 106, 255);
+        CenterAtTop(track.rectTransform, 5, 47);
+        fill = ItemUi.Image(track.transform, "SkillProgress", art["disc"]);
         ItemUi.Stretch(fill.rectTransform, Vector2.zero, Vector2.zero);
-        return fill;
+        fill.color = ItemUi.Accent;
+        fill.type = Image.Type.Filled;
+        fill.fillMethod = Image.FillMethod.Radial360;
+        fill.fillOrigin = (int)Image.Origin360.Top;
+        fill.fillClockwise = true;
+        var well = ItemUi.Image(track.transform, "IconWell", art["disc"]);
+        ItemUi.Stretch(well.rectTransform, Vector2.one * 4, -Vector2.one * 4);
+        well.color = new Color32(21, 33, 35, 255);
+        icon = JournalUi.Icon(well.transform, "Icon");
+        ItemUi.Stretch(icon.rectTransform, Vector2.one * 6, -Vector2.one * 6);
+
+        skillName = JournalUi.Label(transform, "SkillName", HudStyle.BrandFont(font), "", 18, ItemUi.Ink);
+        skillName.alignment = TextAlignmentOptions.Center;
+        skillName.enableAutoSizing = true;
+        skillName.fontSizeMin = 14;
+        skillName.fontSizeMax = 18;
+        CraftingMenu.Put(skillName.rectTransform, 4, 51, 4, 23);
+        level = JournalUi.Label(transform, "SkillLevel", font, "", 16, ItemUi.Accent);
+        level.alignment = TextAlignmentOptions.Center;
+        level.overflowMode = TextOverflowModes.Overflow;
+        const float levelHeight = 20;
+        CraftingMenu.Put(level.rectTransform, 4, Height - LevelBottomPadding - levelHeight, 4, levelHeight);
     }
 
-    private sealed class Row
+    internal void Bind(Skills.SkillDef definition, string title, int baseLevel, int modifier, float progress)
     {
-        private readonly SkillsPage page;
-        private readonly TextMeshProUGUI name, level;
-        private readonly Image icon;
-        internal readonly Button Button;
-        internal Skills.SkillDef Definition;
+        Definition = definition;
+        Level = baseLevel;
+        EffectiveLevel = Mathf.Clamp(baseLevel + modifier, 0, (int)Skills.c_MaxSkillLevel);
+        gameObject.name = "SkillTile_" + definition.m_skill;
+        gameObject.SetActive(true);
+        JournalUi.Show(icon, definition.m_icon);
+        skillName.text = title;
+        string bonus = modifier != 0 ? $" ({modifier:+0;-0})" : "";
+        level.text = MenuStyle.Translate($"Lvl. {baseLevel}{bonus}", $"Ур. {baseLevel}{bonus}");
+        fill.fillAmount = progress;
+    }
 
-        internal Row(SkillsPage page)
-        {
-            this.page = page;
-            Button = MenuStyle.Button(page.list.Content, page.art, page.font, "", () => page.Select(Definition), out var label);
-            label.gameObject.SetActive(false);
-            Button.name = "SkillRow";
-            page.list.Track(Button);
-            icon = JournalUi.Icon(Button.transform, "Icon");
-            ItemUi.TopLeft(icon.rectTransform, 7, 7, 30, 30);
-            name = JournalUi.Label(Button.transform, "SkillName", page.font, "", 16, ItemUi.Ink);
-            CraftingMenu.Put(name.rectTransform, 46, 0, 46, 44);
-            level = JournalUi.Label(Button.transform, "Level", page.font, "", 16, ItemUi.Accent);
-            level.alignment = TextAlignmentOptions.MidlineRight;
-            CraftingMenu.Put(level.rectTransform, 5, 0, 10, 44);
-        }
+    internal void Highlight(bool focused, bool hovered)
+    {
+        face.sprite = hovered ? highlight : normal;
+        focus.enabled = focused;
+    }
 
-        internal void Bind(Skills.SkillDef definition, int index)
-        {
-            Definition = definition;
-            Button.gameObject.SetActive(true);
-            CraftingMenu.Put((RectTransform)Button.transform, 0, index * 49, 0, 44);
-            JournalUi.Show(icon, definition.m_icon);
-            name.text = Name(definition);
-            level.text = page.Level(definition).ToString("0");
-        }
+    public override void OnPointerEnter(PointerEventData eventData)
+    {
+        base.OnPointerEnter(eventData);
+        if (IsInteractable()) page.Hover(this);
+    }
+
+    public override void OnPointerExit(PointerEventData eventData)
+    {
+        base.OnPointerExit(eventData);
+        page.Exit(this);
+    }
+
+    public override void OnSelect(BaseEventData eventData)
+    {
+        base.OnSelect(eventData);
+        if (eventData is not PointerEventData) page.Focus(this);
+    }
+
+    public override void OnDeselect(BaseEventData eventData)
+    {
+        base.OnDeselect(eventData);
+        page.Deselect(this);
+    }
+
+    private static void CenterAtTop(RectTransform rect, float top, float size)
+    {
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 1);
+        rect.anchoredPosition = new Vector2(0, -top);
+        rect.sizeDelta = Vector2.one * size;
     }
 }

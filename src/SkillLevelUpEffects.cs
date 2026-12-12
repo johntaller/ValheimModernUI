@@ -7,30 +7,42 @@ namespace ValheimNewUI;
 
 internal static class SkillLevelUpEffects
 {
-    internal static string Describe(Skills.SkillType skill, int previousLevel, int level)
+    internal static string Describe(Skills.SkillType skill, int previousLevel, int level) =>
+        Describe(skill, previousLevel, level, false);
+
+    internal static string DescribeTotal(Skills.SkillType skill, int level) => Describe(skill, 0, level, true);
+
+    private static string Describe(Skills.SkillType skill, int previousLevel, int level, bool totalOnly)
     {
         var lines = new List<string>(4);
-        // Compare base skill effects to the previous level and to level zero.
+        // Level zero is the baseline for cumulative skill effects.
         float before = previousLevel / 100f, after = level / 100f;
         var player = Player.m_localPlayer;
         var inventory = InventoryGui.instance;
         var culture = Localization.instance.GetSelectedLanguage() == "Russian"
             ? CultureInfo.GetCultureInfo("ru-RU") : CultureInfo.CurrentCulture;
 
-        void Effect(string english, string russian) => lines.Add(MenuStyle.Translate(english, russian));
+        void Effect(string english, string russian)
+        {
+            if (!totalOnly || level > 0) lines.Add(MenuStyle.Translate(english, russian));
+        }
 
         string Signed(float value, string unit)
         {
+            if (totalOnly && value == 0) return "0" + unit;
             string sign = value < 0 ? "−" : "+";
             return sign + Mathf.Abs(value).ToString("0.##", culture) + unit;
         }
 
-        void Numbers(string label, float gained, float total, string unit) =>
-            lines.Add(label + $"  <nobr><color=#E1BB74>{Signed(gained, unit)} ({Signed(total, unit)})</color></nobr>");
+        void Numbers(string label, float gained, float total, string unit)
+        {
+            string values = totalOnly ? Signed(total, unit) : $"{Signed(gained, unit)} ({Signed(total, unit)})";
+            lines.Add(label + $"  <nobr><color=#E1BB74>{values}</color></nobr>");
+        }
 
         void Change(string english, string russian, float baseline, float previous, float current)
         {
-            if (baseline <= 0 || previous <= 0 || Mathf.Approximately(previous, current)) return;
+            if (baseline <= 0 || previous <= 0 || (!totalOnly && Mathf.Approximately(previous, current))) return;
             Numbers(MenuStyle.Translate(english, russian), (current - previous) / previous * 100,
                 (current - baseline) / baseline * 100, "%");
         }
@@ -53,7 +65,7 @@ internal static class SkillLevelUpEffects
             float maxChance = inventory ? inventory.m_craftBonusChance : 0;
             if (maxChance <= 0) return;
             Numbers(MenuStyle.Translate("Bonus yield chance", russian), (after - before) * maxChance * 100,
-                after * maxChance * 100, MenuStyle.Translate(" pp", " п. п."));
+                after * maxChance * 100, totalOnly ? "%" : MenuStyle.Translate(" pp", " п. п."));
         }
 
         void ToolWear(string prefab, string english, string russian)
@@ -144,7 +156,7 @@ internal static class SkillLevelUpEffects
                 break;
         }
 
-        if (lines.Count == 0 && player)
+        if (!totalOnly && lines.Count == 0 && player)
         {
             var entry = player.GetSkills().GetSkillList().Find(candidate => candidate.m_info?.m_skill == skill);
             if (!string.IsNullOrEmpty(entry?.m_info?.m_description))
