@@ -9,20 +9,23 @@ namespace ValheimNewUI;
 // Read-only tracker in the HUD; an independently paged copy with unpin controls in inventory/chests.
 internal sealed class RecipePinsView : IDisposable
 {
-    private const float HeaderHeight = 27, LineHeight = 27, Padding = 7, PageSeconds = 6;
+    private const float HeaderHeight = 27, LineHeight = 27, Padding = 7;
     private static readonly Color32 Enough = new(166, 225, 175, 255);
     private static readonly Color32 Missing = new(245, 139, 126, 255);
     private readonly RectTransform root;
     private readonly RecipePins pins;
     private readonly InventoryGui gui;
     private readonly CanvasGroup controls;
-    private readonly TextMeshProUGUI title, pageNumber;
+    private readonly TextMeshProUGUI title, pageNumber, hudStatus;
+    private readonly Button modeButton;
+    private readonly TextMeshProUGUI modeLabel;
     private readonly Button previous, next;
     private readonly Row[] visibleRows;
     private readonly List<Line> lines = new();
     private readonly bool interactive;
     private int revision = -1, session = -1, page;
-    private float width, titleWidth, nextPage;
+    private float width, titleWidth;
+    private bool totals;
     private int columns;
 
     internal RecipePinsView(Transform parent, string name, RecipePins pins, Artwork art, TMP_FontAsset font,
@@ -40,8 +43,15 @@ internal sealed class RecipePinsView : IDisposable
         {
             previous = MakeButton(root, "PreviousPage", "‹", art, font, () => Move(-1));
             next = MakeButton(root, "NextPage", "›", art, font, () => Move(1));
+            modeButton = MenuStyle.Button(root, art, font, "", SwitchMode, out modeLabel, 13);
+            modeButton.name = "PinListMode";
         }
-        visibleRows = new Row[interactive ? 3 : 6];
+        else
+        {
+            hudStatus = Text(root, "MaterialShortage", font, 14);
+            hudStatus.color = ItemUi.Ink;
+        }
+        visibleRows = new Row[interactive ? 3 : 0];
         for (int i = 0; i < visibleRows.Length; i++) visibleRows[i] = new Row(this, root, art, font);
         root.gameObject.SetActive(false);
     }
@@ -51,7 +61,6 @@ internal sealed class RecipePinsView : IDisposable
     internal float Refresh(bool visible, RectTransform first, RectTransform last, RectTransform below, bool blocked = false)
     {
         visible &= pins.Ids.Count > 0 && pins.Plan != null;
-        bool appeared = visible && !root.gameObject.activeSelf;
         if (root.gameObject.activeSelf != visible) root.gameObject.SetActive(visible);
         if (!visible) return 0;
         if (interactive) controls.interactable = controls.blocksRaycasts = !blocked && RecipePins.CanEdit(gui);
@@ -59,36 +68,34 @@ internal sealed class RecipePinsView : IDisposable
         var left = parent.InverseTransformPoint(first.TransformPoint(new Vector2(first.rect.xMin, 0)));
         var right = parent.InverseTransformPoint(last.TransformPoint(new Vector2(last.rect.xMax, 0)));
         var bottom = parent.InverseTransformPoint(below.TransformPoint(new Vector2(0, below.rect.yMin)));
-        float availableWidth = Mathf.Max(240, right.x - left.x);
+        float availableWidth = Mathf.Max(1, right.x - left.x);
+        if (!interactive) availableWidth = Mathf.Min(availableWidth, 330);
         bool resized = !Mathf.Approximately(width, availableWidth);
         if (resized)
         {
             width = availableWidth;
-            titleWidth = Mathf.Clamp(width * 0.32f, 94, 164);
-            columns = Mathf.Clamp(Mathf.FloorToInt((width - Padding * 2 - titleWidth - (interactive ? 27 : 0)) / 120), 1, 4);
+            titleWidth = Mathf.Clamp(width * 0.33f, 88, 174);
+            columns = Mathf.Clamp(Mathf.FloorToInt((width - Padding * 2 - titleWidth - 27) / 112), 1, 4);
         }
         if (session != pins.Session)
         {
             session = pins.Session;
             page = 0;
-            appeared = true;
+            totals = false;
+            revision = -1;
         }
         if (resized || revision != pins.Revision)
         {
             revision = pins.Revision;
-            BuildLines();
-            page = Mathf.Min(page, PageCount - 1);
-            Draw();
+            if (interactive)
+            {
+                BuildLines();
+                page = Mathf.Min(page, PageCount - 1);
+                Draw();
+            }
+            else DrawHud();
         }
-        if (appeared) nextPage = Time.unscaledTime + PageSeconds;
-        if (!interactive && PageCount > 1 && Time.unscaledTime >= nextPage)
-        {
-            page = (page + 1) % PageCount;
-            nextPage = Time.unscaledTime + PageSeconds;
-            Draw();
-        }
-        // Keep all pages at a fixed height so paging never moves the backpack/chest.
-        float height = HeaderHeight + Mathf.Min(visibleRows.Length, lines.Count) * LineHeight + Padding;
+        float height = interactive ? HeaderHeight + Mathf.Min(visibleRows.Length, lines.Count) * LineHeight + Padding : 47;
         ItemUi.TopLeft(root, left.x - parent.rect.xMin, parent.rect.yMax - bottom.y + Padding, width, height);
         return parent.TransformVector(Vector3.up * (height + Padding)).y;
     }
@@ -102,14 +109,27 @@ internal sealed class RecipePinsView : IDisposable
         Draw();
     }
 
+    private void SwitchMode()
+    {
+        if (!controls.interactable || !RecipePins.CanEdit(gui)) return;
+        totals = !totals;
+        page = 0;
+        BuildLines();
+        Draw();
+    }
+
     private void BuildLines()
     {
         lines.Clear();
         var plan = pins.Plan;
         bool hasChoices = false;
         for (int i = 0; i < pins.Ids.Count; i++) hasChoices |= pins.HasAlternatives(i);
-        AddLines(-1, hasChoices ? MenuStyle.Translate("Total · plan", "Всего · план") : MenuStyle.Translate("Total", "Всего"),
-            null, plan.Ready, plan.Total, "");
+        if (totals)
+        {
+            AddLines(-1, hasChoices ? MenuStyle.Translate("Combined plan", "Общий план") : MenuStyle.Translate("All pins", "Все закрепления"),
+                null, plan.Ready, plan.Total, MenuStyle.Translate("No materials", "Без ресурсов"));
+            return;
+        }
         for (int i = 0; i < pins.Ids.Count; i++)
         {
             var result = pins.Result(i);
@@ -130,21 +150,25 @@ internal sealed class RecipePinsView : IDisposable
 
     private void Draw()
     {
-        title.text = MenuStyle.Translate("Pinned recipes · Have / Need", "Закреплённые рецепты · Есть / Нужно");
+        title.text = totals
+            ? MenuStyle.Translate("Materials · Have / Need", "Ресурсы · Есть / Нужно")
+            : MenuStyle.Translate($"Pinned · {pins.Ids.Count}", $"Закреплено · {pins.Ids.Count}");
         title.color = ItemUi.Accent;
-        CraftingMenu.Put(title.rectTransform, 10, 2, PageCount > 1 ? 102 : 7, 23);
+        modeLabel.text = totals ? MenuStyle.Translate("Pins", "Закрепления") : MenuStyle.Translate("Materials", "Ресурсы");
+        ItemUi.TopLeft((RectTransform)modeButton.transform, width - 98, 3, 92, 23);
+        CraftingMenu.Put(title.rectTransform, 10, 2, PageCount > 1 ? 198 : 104, 23);
         SetVisible(pageNumber, PageCount > 1);
         if (PageCount > 1)
         {
             pageNumber.text = $"{page + 1}/{PageCount}";
-            ItemUi.TopLeft(pageNumber.rectTransform, width - (interactive ? 71 : 45), 2, 38, 23);
+            ItemUi.TopLeft(pageNumber.rectTransform, width - 164, 2, 38, 23);
         }
         if (interactive)
         {
             SetVisible(previous, PageCount > 1);
             SetVisible(next, PageCount > 1);
-            ItemUi.TopLeft((RectTransform)previous.transform, width - 96, 3, 23, 21);
-            ItemUi.TopLeft((RectTransform)next.transform, width - 30, 3, 23, 21);
+            ItemUi.TopLeft((RectTransform)previous.transform, width - 190, 3, 23, 21);
+            ItemUi.TopLeft((RectTransform)next.transform, width - 126, 3, 23, 21);
         }
         for (int i = 0; i < visibleRows.Length; i++)
         {
@@ -152,6 +176,31 @@ internal sealed class RecipePinsView : IDisposable
             if (index >= lines.Count) SetVisible(visibleRows[i].Root, false);
             else visibleRows[i].Draw(lines[index], i);
         }
+    }
+
+    private void DrawHud()
+    {
+        title.text = MenuStyle.Translate($"Pinned · {pins.Ids.Count}", $"Закреплено · {pins.Ids.Count}");
+        title.color = ItemUi.Accent;
+        CraftingMenu.Put(title.rectTransform, 9, 2, 8, 21);
+        CraftingMenu.Put(hudStatus.rectTransform, 9, 22, 8, 21);
+        pageNumber.enabled = false;
+        int missingCount = 0;
+        string first = null;
+        foreach (var material in pins.Plan.Total)
+        {
+            if (material.Ready) continue;
+            missingCount++;
+            first ??= Name(pins.Material(material.Name), material.Name) + " ×" + (material.Need - material.Have);
+        }
+        if (first != null)
+        {
+            if (missingCount > 1) first += $"  +{missingCount - 1}";
+            hudStatus.text = MenuStyle.Translate($"Missing {first}", $"Не хватает: {first}");
+        }
+        else hudStatus.text = pins.Plan.Ready
+            ? MenuStyle.Translate("Materials ready", "Ресурсы собраны")
+            : MenuStyle.Translate("Check the plan in inventory", "Проверьте план в инвентаре");
     }
 
     private static void SetVisible(Component component, bool visible)
