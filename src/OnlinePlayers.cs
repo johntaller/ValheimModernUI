@@ -169,7 +169,7 @@ internal sealed class OnlinePlayers : IDisposable
             ? Localization.instance.Localize("$biome_" + area.ToString().ToLowerInvariant()) : null;
 
     internal static string Meters(float meters) =>
-        meters >= 1000 ? $"{meters / 1000:0.0} " + MenuStyle.Translate("km", "РєРј") : $"{meters:0} " + MenuStyle.Translate("m", "Рј");
+        meters >= 1000 ? $"{meters / 1000:0.0} " + MenuStyle.Translate("km", "км") : $"{meters:0} " + MenuStyle.Translate("m", "м");
 
     internal sealed class Peer
     {
@@ -381,7 +381,7 @@ internal sealed class OnlinePlayers : IDisposable
             silhouette.enabled = !avatar.enabled;
 
             state.enabled = player.Dead;
-            if (player.Dead) state.text = MenuStyle.Translate("Dead", "РџРѕРіРёР±");
+            if (player.Dead) state.text = MenuStyle.Translate("Dead", "Погиб");
             int shownIcons = 0;
             if (!player.Dead && player.Effects != null)
             {
