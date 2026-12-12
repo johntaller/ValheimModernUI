@@ -156,7 +156,7 @@ internal sealed class HotbarLock
         button.targetGraphic = face;
         button.onClick.AddListener(() => InventorySlotLocks.Current?.ToggleHotbar(gui));
         icon = SlotLockBadge.Create(rect);
-        ItemUi.Stretch(icon.rectTransform, Vector2.one * 4, -Vector2.one * 4);
+        ItemUi.Stretch(icon.rectTransform, Vector2.one * 2, -Vector2.one * 2);
         icon.enabled = true;
     }
 
@@ -221,11 +221,13 @@ internal sealed class SlotLockBadge : MaskableGraphic
         mesh.Clear();
         var bounds = GetPixelAdjustedRect();
         Quad(0, 0, 15, 15, new Color32(15, 30, 30, 242));
-        Quad(4, open ? 9.5f : 7, 6, 12, color);
-        Quad(9, 7, 11, 12, color);
-        Quad(5, 11, 10, 13, color);
-        Quad(2.5f, 2, 12.5f, 8, color);
-        Quad(6.6f, 3.6f, 8.4f, 6.1f, new Color32(15, 30, 30, 255));
+        float body = open ? 1 : 2.5f;
+        float shackle = open ? 7 : 4;
+        Quad(shackle, 7, shackle + 2, 12, color);
+        Quad(shackle + 5, open ? 9 : 7, shackle + 7, 12, color);
+        Quad(shackle + 1, 11, shackle + 6, 13, color);
+        Quad(body, 2, body + 10, 8, color);
+        Quad(body + 4, 3.5f, body + 6, 6, new Color32(15, 30, 30, 255));
 
         void Quad(float x0, float y0, float x1, float y1, Color tint)
         {
