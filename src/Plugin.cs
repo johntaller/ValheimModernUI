@@ -300,6 +300,7 @@ public sealed class Plugin : BaseUnityPlugin
         Canvas.preWillRenderCanvases -= BeforeCanvasRender;
         if (updateCheck != null) StopCoroutine(updateCheck);
         updateCheck = null;
+        playerCards?.Refresh(false);
         updateNotice?.Dispose();
         ReleaseMenus();
         Release();

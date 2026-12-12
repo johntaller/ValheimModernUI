@@ -4,11 +4,12 @@ Install the .NET 10 SDK, Valheim and BepInEx. Run these commands from the reposi
 
 ```sh
 dotnet build -c Release
+dotnet run --project tests/PlayerCards
 dotnet run --project tests/RecipePins
 dotnet run --project tests/UpdateNotice
 ```
 
-The two test projects are console programs. RecipePins runs without the game. UpdateNotice uses Newtonsoft.Json from the game. The mod targets netstandard2.1 and references Valheim and BepInEx directly. Building leaves the game untouched. The output is `bin/Release/netstandard2.1/ValheimNewUI.dll`. For in-game testing, copy only this DLL into an isolated installation's `BepInEx/plugins` folder while the game is closed.
+The test projects are console programs. PlayerCards and RecipePins run without the game. UpdateNotice uses Newtonsoft.Json from the game. The mod targets netstandard2.1 and references Valheim and BepInEx directly. Building leaves the game untouched. The output is `bin/Release/netstandard2.1/ValheimNewUI.dll`. For in-game testing, copy only this DLL into an isolated installation's `BepInEx/plugins` folder while the game is closed.
 
 ## Finding game files
 

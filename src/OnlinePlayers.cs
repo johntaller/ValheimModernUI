@@ -146,6 +146,13 @@ internal sealed class OnlinePlayers : IDisposable
         });
     }
 
+    // The HUD may already be gone by the time the network session closes.
+    [HarmonyPatch(typeof(ZNet), "OnDestroy")]
+    private static class SessionEnd
+    {
+        private static void Prefix() => pinned.Clear();
+    }
+
     internal void TogglePin(string key)
     {
         if (!pinned.Remove(key)) pinned.Add(key);
@@ -162,7 +169,7 @@ internal sealed class OnlinePlayers : IDisposable
             ? Localization.instance.Localize("$biome_" + area.ToString().ToLowerInvariant()) : null;
 
     internal static string Meters(float meters) =>
-        meters >= 1000 ? $"{meters / 1000:0.0} " + MenuStyle.Translate("km", "км") : $"{meters:0} " + MenuStyle.Translate("m", "м");
+        meters >= 1000 ? $"{meters / 1000:0.0} " + MenuStyle.Translate("km", "РєРј") : $"{meters:0} " + MenuStyle.Translate("m", "Рј");
 
     internal sealed class Peer
     {
@@ -374,7 +381,7 @@ internal sealed class OnlinePlayers : IDisposable
             silhouette.enabled = !avatar.enabled;
 
             state.enabled = player.Dead;
-            if (player.Dead) state.text = MenuStyle.Translate("Dead", "Погиб");
+            if (player.Dead) state.text = MenuStyle.Translate("Dead", "РџРѕРіРёР±");
             int shownIcons = 0;
             if (!player.Dead && player.Effects != null)
             {
