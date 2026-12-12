@@ -31,8 +31,9 @@ internal sealed class RecipePinsView : IDisposable
     private int revision = -1, session = -1, page;
     private float width, titleWidth;
     private bool totals;
-    private int columns;
-    private int RowControlsWidth => totals ? 2 : 90;
+    private int columns, pageHeight;
+    private readonly List<int> pageStarts = new();
+    private int RowControlsWidth => totals ? 2 : 55;
 
     internal RecipePinsView(Transform parent, string name, RecipePins pins, Artwork art, TMP_FontAsset font,
         InventoryGui gui = null)
@@ -109,7 +110,7 @@ internal sealed class RecipePinsView : IDisposable
             }
             else DrawHud();
         }
-        float height = interactive ? HeaderHeight + Mathf.Min(visibleRows.Length, lines.Count) * LineHeight + Padding : hudHeight;
+        float height = interactive ? HeaderHeight + pageHeight * LineHeight + Padding : hudHeight;
         ItemUi.TopLeft(root, left.x - parent.rect.xMin, -root.anchoredPosition.y, width, height);
         if (below) AlignBelow(below);
         return parent.TransformVector(Vector3.up * (height + Padding)).y;
@@ -133,7 +134,7 @@ internal sealed class RecipePinsView : IDisposable
         return parent.TransformVector(Vector3.up * (root.rect.height * root.localScale.y + Padding)).y;
     }
 
-    private int PageCount => Mathf.Max(1, (lines.Count + visibleRows.Length - 1) / visibleRows.Length);
+    private int PageCount => pageStarts.Count;
 
     private void Move(int step)
     {
@@ -154,6 +155,9 @@ internal sealed class RecipePinsView : IDisposable
     private void BuildLines()
     {
         lines.Clear();
+        pageStarts.Clear();
+        pageStarts.Add(0);
+        pageHeight = 0;
         columns = Mathf.Clamp(Mathf.FloorToInt((width - Padding * 2 - titleWidth - RowControlsWidth) / 112), 1, 4);
         var plan = pins.Plan;
         bool hasChoices = false;
@@ -176,8 +180,20 @@ internal sealed class RecipePinsView : IDisposable
 
     private void AddLines(int pinIndex, string name, Sprite icon, bool ready, PinMaterial[] materials, string note)
     {
-        for (int start = 0; start < Mathf.Max(1, materials.Length); start += columns)
-            lines.Add(new Line(pinIndex, name, icon, ready, materials, start, note));
+        // A pin owns one row, even when its materials need a second line.
+        int batch = totals ? columns * visibleRows.Length : Mathf.Max(1, materials.Length);
+        for (int start = 0; start < Mathf.Max(1, materials.Length); start += batch)
+        {
+            int length = Mathf.Min(batch, materials.Length - start);
+            int height = Mathf.Max(1, (length + columns - 1) / columns);
+            if (pageHeight + height > visibleRows.Length && lines.Count > pageStarts[PageCount - 1])
+            {
+                pageStarts.Add(lines.Count);
+                pageHeight = 0;
+            }
+            lines.Add(new Line(pinIndex, name, icon, ready, materials, start, length, height, note));
+            pageHeight += height;
+        }
     }
 
     private void Draw()
@@ -202,11 +218,17 @@ internal sealed class RecipePinsView : IDisposable
             ItemUi.TopLeft((RectTransform)previous.transform, width - 190, 3, 23, 21);
             ItemUi.TopLeft((RectTransform)next.transform, width - 126, 3, 23, 21);
         }
+        int end = page + 1 < PageCount ? pageStarts[page + 1] : lines.Count;
+        pageHeight = 0;
         for (int i = 0; i < visibleRows.Length; i++)
         {
-            int index = page * visibleRows.Length + i;
-            if (index >= lines.Count) SetVisible(visibleRows[i].Root, false);
-            else visibleRows[i].Draw(lines[index], i);
+            int index = pageStarts[page] + i;
+            if (index >= end) SetVisible(visibleRows[i].Root, false);
+            else
+            {
+                visibleRows[i].Draw(lines[index], pageHeight);
+                pageHeight += lines[index].Height;
+            }
         }
     }
 
@@ -285,13 +307,13 @@ internal sealed class RecipePinsView : IDisposable
 
     private readonly struct Line
     {
-        internal readonly int PinIndex, Start;
+        internal readonly int PinIndex, Start, Length, Height;
         internal readonly string Name, Note;
         internal readonly Sprite Icon;
         internal readonly bool Ready;
         internal readonly PinMaterial[] Materials;
-        internal Line(int pinIndex, string name, Sprite icon, bool ready, PinMaterial[] materials, int start, string note) =>
-            (PinIndex, Name, Icon, Ready, Materials, Start, Note) = (pinIndex, name, icon, ready, materials, start, note);
+        internal Line(int pinIndex, string name, Sprite icon, bool ready, PinMaterial[] materials, int start, int length, int height, string note) =>
+            (PinIndex, Name, Icon, Ready, Materials, Start, Length, Height, Note) = (pinIndex, name, icon, ready, materials, start, length, height, note);
     }
 
     private sealed class Row
@@ -303,7 +325,9 @@ internal sealed class RecipePinsView : IDisposable
         private readonly Button remove, mode;
         private readonly TextMeshProUGUI modeLabel;
         private readonly UITooltip modeTip;
-        private readonly MaterialCell[] materials = new MaterialCell[4];
+        private readonly Image infinity;
+        private readonly List<MaterialCell> materials = new();
+        private readonly TMP_FontAsset font;
         private string id;
 
         internal Row(RecipePinsView view, Transform parent, Artwork art, TMP_FontAsset font)
@@ -318,9 +342,11 @@ internal sealed class RecipePinsView : IDisposable
             if (view.interactive)
             {
                 remove = MakeButton(Root, "UnpinRecipe", "×", art, font, Remove);
-                mode = MenuStyle.Button(Root, art, font, "", ChangeMode, out modeLabel, 13);
+                mode = MenuStyle.Button(Root, art, font, "", ChangeMode, out modeLabel, 18);
                 mode.name = "KeepPinned";
                 modeLabel.font = font;
+                infinity = ItemUi.Image(mode.transform, "Permanent", art.UiKit("icon-infinity"));
+                HudStyle.Center(infinity.rectTransform, 0, 0, 18, 18);
                 if (view.gui.m_repairButton && view.gui.m_repairButton.TryGetComponent<UITooltip>(out var nativeTip)
                     && nativeTip.m_tooltipPrefab)
                 {
@@ -331,7 +357,7 @@ internal sealed class RecipePinsView : IDisposable
                     modeTip.m_tooltipPrefab = nativeTip.m_tooltipPrefab;
                 }
             }
-            for (int i = 0; i < materials.Length; i++) materials[i] = new MaterialCell(Root, font);
+            this.font = font;
         }
 
         private void Remove()
@@ -348,7 +374,7 @@ internal sealed class RecipePinsView : IDisposable
         {
             SetVisible(Root, true);
             float width = view.width - Padding * 2;
-            ItemUi.TopLeft(Root, Padding, HeaderHeight + position * LineHeight, width, LineHeight - 2);
+            ItemUi.TopLeft(Root, Padding, HeaderHeight + position * LineHeight, width, line.Height * LineHeight - 2);
             if (line.Icon) ItemUi.TopLeft(icon.rectTransform, 4, 3, 19, 19);
             icon.sprite = line.Icon;
             icon.enabled = line.Icon;
@@ -365,23 +391,25 @@ internal sealed class RecipePinsView : IDisposable
                 if (id != null)
                 {
                     bool permanent = view.pins.IsPermanent(id);
-                    modeLabel.text = permanent ? MenuStyle.Translate("Kept", "Пост.") : MenuStyle.Translate("Once", "Разово");
+                    modeLabel.text = permanent ? "" : "1";
+                    infinity.enabled = permanent;
                     ((Image)mode.targetGraphic).sprite = view.art[permanent ? "selected" : "button"];
-                    ItemUi.TopLeft((RectTransform)mode.transform, width - 84, 2, 57, 21);
+                    ItemUi.TopLeft((RectTransform)mode.transform, width - 50, 2, 24, 21);
                     if (modeTip) modeTip.m_text = permanent
                         ? MenuStyle.Translate("Kept permanently. Click to remove as you finish.", "Оставляется постоянно. Нажмите, чтобы убирать по завершении.")
                         : MenuStyle.Translate("Removed as you finish. Click to keep permanently.", "Убирается по завершении. Нажмите, чтобы оставлять постоянно.");
                 }
             }
             float area = width - view.titleWidth - view.RowControlsWidth;
-            int count = Mathf.Clamp(line.Materials.Length - line.Start, 1, view.columns);
+            int count = Mathf.Clamp(line.Length, 1, view.columns);
             float cellWidth = area / count;
-            for (int i = 0; i < materials.Length; i++)
+            while (materials.Count < line.Length) materials.Add(new MaterialCell(Root, font));
+            for (int i = 0; i < materials.Count; i++)
             {
                 int index = line.Start + i;
-                bool show = i < view.columns && index < line.Materials.Length;
+                bool show = i < line.Length;
                 SetVisible(materials[i].Root, show);
-                if (show) materials[i].Draw(view.pins, line.Materials[index], view.titleWidth + i * cellWidth, cellWidth);
+                if (show) materials[i].Draw(view.pins, line.Materials[index], view.titleWidth + i % count * cellWidth, i / count * LineHeight, cellWidth);
             }
             note.enabled = line.Materials.Length == 0;
             if (note.enabled)
@@ -411,10 +439,10 @@ internal sealed class RecipePinsView : IDisposable
             amount.fontSizeMax = 16;
         }
 
-        internal void Draw(RecipePins pins, PinMaterial material, float left, float width)
+        internal void Draw(RecipePins pins, PinMaterial material, float left, float top, float width)
         {
             var item = pins.Material(material.Name);
-            ItemUi.TopLeft(Root, left, 0, width, LineHeight - 2);
+            ItemUi.TopLeft(Root, left, top, width, LineHeight - 2);
             icon.sprite = item?.GetIcon();
             icon.enabled = icon.sprite;
             ItemUi.TopLeft(icon.rectTransform, 1, 4, 16, 16);

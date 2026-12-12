@@ -73,6 +73,10 @@ internal sealed class MapHud : IDisposable
     private int lastMinute = -1;
     private string lastAuthor, lastAuthorPrefix;
     private float authorWidth;
+    private readonly RectTransform notice;
+    private readonly Image menuIcon;
+    private readonly TMP_Text noticeKey, noticeCount;
+    private float nextKey;
 
     internal MapHud(Hud hud, RectTransform parent, Artwork art)
     {
@@ -158,6 +162,22 @@ internal sealed class MapHud : IDisposable
         clock.alignment = TextAlignmentOptions.Center;
         rest = new RestHud(caption, art, displayFont);
         compass = new Compass(root, art, font, displayFont);
+        notice = ItemUi.Rect(root, "DiscoveryNotice");
+        notice.anchorMin = notice.anchorMax = notice.pivot = Vector2.one;
+        notice.sizeDelta = new Vector2(66, 52);
+        notice.anchoredPosition = new Vector2(-9, -6);
+        var shadow = HudStyle.Shadow(notice, art, 0.95f);
+        ItemUi.Stretch(shadow.rectTransform, new Vector2(-24, -18), new Vector2(24, 18));
+        menuIcon = ItemUi.Image(notice, "MenuBars", art.UiKit("icon-menu"));
+        HudStyle.Center(menuIcon.rectTransform, -13, 10, 26, 26);
+        noticeCount = ItemUi.Text(notice, "NewCount", displayFont, 20, ItemUi.Accent);
+        ItemUi.TopLeft(noticeCount.rectTransform, 35, 2, 34, 28);
+        noticeCount.enableAutoSizing = true;
+        noticeCount.fontSizeMin = 12;
+        noticeCount.fontSizeMax = 20;
+        noticeKey = ItemUi.Text(notice, "InventoryKey", font, 14, ItemUi.Ink);
+        noticeKey.alignment = TextAlignmentOptions.Center;
+        ItemUi.TopLeft(noticeKey.rectTransform, 0, 28, 62, 20);
     }
 
     internal void Refresh(Player player, bool visible, float highlightDistance, float markerDistance)
@@ -190,6 +210,19 @@ internal sealed class MapHud : IDisposable
         }
         if (!visible) return;
 
+        int count = NewDiscoveries.Count;
+        bool showNotice = mapVisible && count > 0;
+        if (notice.gameObject.activeSelf != showNotice) notice.gameObject.SetActive(showNotice);
+        if (showNotice)
+        {
+            menuIcon.rectTransform.localScale = Vector3.one * (1 + 0.1f * Mathf.Sin(Time.unscaledTime * 4));
+            noticeCount.SetText("{0}", count);
+            if (Time.unscaledTime >= nextKey)
+            {
+                nextKey = Time.unscaledTime + 0.5f;
+                noticeKey.text = Localization.instance.GetBoundKeyString("Inventory", true);
+            }
+        }
         if (mapRoot.gameObject.activeSelf != mapVisible) mapRoot.gameObject.SetActive(mapVisible);
 
         float size = Mathf.Clamp(root.rect.width * 0.15f, 170, 250);

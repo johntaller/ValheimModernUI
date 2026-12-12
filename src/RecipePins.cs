@@ -31,6 +31,7 @@ internal sealed class RecipePins
     internal IReadOnlyList<string> Ids => ids;
     internal RecipePinPlan Plan { get; private set; }
     internal int Revision { get; private set; }
+    internal int PinRevision { get; private set; }
     internal int Session { get; private set; }
 
     internal static bool CanEdit(InventoryGui gui) => gui && InventoryGui.IsVisible() &&
@@ -90,6 +91,7 @@ internal sealed class RecipePins
                 foreach (string id in savedOnce.Split('|'))
                     if (ids.Contains(id)) once.Add(id);
             Session++;
+            PinRevision++;
             dirty = true;
         }
         var currentDb = ObjectDB.instance;
@@ -186,6 +188,7 @@ internal sealed class RecipePins
 
     private void Save()
     {
+        PinRevision++;
         // The native character save writes this value with the rest of the player's unique keys.
         var recipeIds = new List<string>();
         var buildIds = new List<string>();

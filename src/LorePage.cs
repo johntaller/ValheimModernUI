@@ -19,6 +19,7 @@ internal sealed class LorePage
         internal readonly Sprite Icon;
         internal readonly bool RichText;
         internal int Order;
+        internal GoldFrame Highlight;
 
         internal Entry(string id, string title, string body, Sprite icon, bool richText = false)
         {
@@ -40,7 +41,8 @@ internal sealed class LorePage
     private readonly Artwork art;
     private readonly TMP_FontAsset font;
     private readonly JournalScroll index, reader;
-    private readonly TextMeshProUGUI count, heading, body;
+    private readonly TextMeshProUGUI heading, body;
+    private int revision;
     private readonly Image illustration;
     private readonly Button[] sections = new Button[4];
     private readonly List<Image> rowButtons = new();
@@ -68,10 +70,8 @@ internal sealed class LorePage
             sections[i] = MenuStyle.Button(tabs, art, font, Title(value), () => SelectSection(value), out _, 15);
         }
 
-        count = JournalUi.Label(Root, "EntryCount", font, "", 13, ItemUi.Muted);
-        CraftingMenu.Put(count.rectTransform, 4, 40, 4, 24);
-        index = new JournalScroll(JournalUi.Split(Root, "IndexColumn", 0, 0.43f, 68), art, "LoreIndex");
-        var pane = JournalUi.Split(Root, "ReaderColumn", 0.43f, 1, 68);
+        index = new JournalScroll(JournalUi.Split(Root, "IndexColumn", 0, 0.43f, 42), art, "LoreIndex");
+        var pane = JournalUi.Split(Root, "ReaderColumn", 0.43f, 1, 42);
         var plate = ItemUi.Image(pane, "ReaderPlate", art["slot"]);
         ItemUi.Stretch(plate.rectTransform, new Vector2(4, 0), Vector2.zero);
         reader = new JournalScroll(pane, art, "LoreReader");
@@ -99,6 +99,12 @@ internal sealed class LorePage
 
     internal void Refresh()
     {
+        if (revision != NewDiscoveries.Revision)
+        {
+            revision = NewDiscoveries.Revision;
+            foreach (var e in entries)
+                if (e.Highlight && !NewDiscoveries.Has(e.Id)) e.Highlight.gameObject.SetActive(false);
+        }
         if (readerWidth != reader.Content.rect.width) LayoutReader(false);
     }
 
@@ -116,17 +122,18 @@ internal sealed class LorePage
         else PopulateDiscoveries();
         for (int i = 0; i < sections.Length; i++)
             ((Image)sections[i].targetGraphic).sprite = art[i == (int)section ? "selected" : "button"];
-        count.text = MenuStyle.Translate($"{entries.Count} records", $"Записей: {entries.Count}");
+        revision = NewDiscoveries.Revision;
         JournalUi.Clear(index.Content);
         rowButtons.Clear();
         for (int i = 0; i < entries.Count; i++)
         {
             int row = i;
             var entry = entries[i];
-            var button = MenuStyle.Button(index.Content, art, font, "", () => Show(row), out var label);
+            var button = MenuStyle.Button(index.Content, art, font, "", () => SelectEntry(row), out var label);
             label.gameObject.SetActive(false);
             button.name = "LoreEntry";
             rowButtons.Add((Image)button.targetGraphic);
+            if (NewDiscoveries.Has(entry.Id)) entry.Highlight = GoldFrame.Create(button.transform, true);
             index.Track(button);
             CraftingMenu.Put((RectTransform)button.transform, 0, i * 48, 0, 44);
             var icon = JournalUi.Icon(button.transform, "Icon");
@@ -148,9 +155,20 @@ internal sealed class LorePage
         foreach (object text in (IList)NativeTexts.GetValue(native))
         {
             string topic = JournalUi.Local((string)NativeTopic.GetValue(text));
+            if (topic == JournalUi.Local("$inventory_logs") || topic == JournalUi.Local("$inventory_activeeffects")
+                || topic == JournalUi.Local("$inventory_stats")) continue;
             entries.Add(new Entry("text:" + i++ + ":" + topic, topic,
                 JournalUi.Local((string)NativeBody.GetValue(text)), null, true));
         }
+    }
+
+    internal string ReadReport(string token)
+    {
+        ReadTexts(native);
+        foreach (object text in (IList)NativeTexts.GetValue(native))
+            if (JournalUi.Local((string)NativeTopic.GetValue(text)) == JournalUi.Local(token))
+                return JournalUi.Local((string)NativeBody.GetValue(text));
+        return "—";
     }
 
     private void PopulateDiscoveries()
@@ -199,8 +217,19 @@ internal sealed class LorePage
         void Add(string id, string name, string description, Sprite icon)
         {
             ranks.TryGetValue(id, out int rank);
-            entries.Add(new Entry(id, JournalUi.Local(name), description, icon, richText: true) { Order = rank });
+            entries.Add(new Entry(id, JournalUi.Local(name), description, icon, richText: true) { Order = NewDiscoveries.Has(id) ? rank + 1000 : rank });
         }
+    }
+
+    private void SelectEntry(int row)
+    {
+        Show(row);
+        var entry = entries[row];
+        if (!entry.Highlight) return;
+        // An item used up or deposited before its first hover can still be acknowledged here.
+        if (entry.Id.StartsWith("item:", StringComparison.Ordinal) &&
+            player.GetInventory().CountItems(entry.Id.Substring(5)) > 0) return;
+        NewDiscoveries.Read(entry.Id);
     }
 
     private void Show(int row)
@@ -239,7 +268,7 @@ internal sealed class LorePage
 
     private static string Title(Section value) => value switch
     {
-        Section.Texts => MenuStyle.Translate("Texts", "Тексты"),
+        Section.Texts => MenuStyle.Translate("Tutorials", "Обучение"),
         Section.Materials => MenuStyle.Translate("Materials", "Материалы"),
         Section.Building => MenuStyle.Translate("Building", "Строения"),
         _ => MenuStyle.Translate("Items", "Предметы")
@@ -282,7 +311,12 @@ internal static class LoreDiscoveries
         private static void Postfix(Player __instance, ItemDrop.ItemData item, bool __state)
         {
             if (__state && __instance.IsMaterialKnown(item.m_shared.m_name))
-                Record(__instance, "item:" + item.m_shared.m_name);
+            {
+                string key = "item:" + item.m_shared.m_name;
+                Record(__instance, key);
+                if (item.m_shared.m_itemType != ItemDrop.ItemData.ItemType.Trophy)
+                    NewDiscoveries.Record(__instance, key);
+            }
         }
     }
 
@@ -294,7 +328,11 @@ internal static class LoreDiscoveries
 
         private static void Postfix(Player __instance, Piece piece, bool __state)
         {
-            if (__state && __instance.IsRecipeKnown(piece.m_name)) Record(__instance, "building:" + piece.m_name);
+            if (!__state || !__instance.IsRecipeKnown(piece.m_name)) return;
+            string key = "building:" + piece.m_name;
+            Record(__instance, key);
+            if (piece.m_enabled && !piece.m_repairPiece && !piece.m_removePiece)
+                NewDiscoveries.Record(__instance, key);
         }
     }
 

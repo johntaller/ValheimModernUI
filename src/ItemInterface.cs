@@ -72,6 +72,7 @@ internal sealed class ItemInterface : IDisposable
 
     internal void Refresh(InventoryGui gui, Player player, bool showHudPins, bool showBuildPlanner)
     {
+        NewDiscoveries.Sync();
         pins.Refresh(player);
         locks.Refresh(player);
         buildPlanner?.Refresh(player, showBuildPlanner);
@@ -210,6 +211,7 @@ internal sealed class ItemInterface : IDisposable
         private readonly TextMeshProUGUI binding, amount, cheated;
         private readonly ItemQualityBadge quality;
         private readonly bool compact;
+        private GoldFrame unread;
         private ItemDrop.ItemData lastItem;
         private int lastStack = -1;
 
@@ -276,6 +278,7 @@ internal sealed class ItemInterface : IDisposable
 
         internal void Refresh(ItemDrop.ItemData item, Player player, bool bindings, InventoryElement target)
         {
+            NewDiscoveries.Slot(ref unread, Rect, item);
             binding.enabled = bindings;
             icon.enabled = item != null;
             if (item != lastItem)
@@ -551,7 +554,11 @@ internal sealed class ItemInterface : IDisposable
             }
 
             if (ZInput.IsExclusiveGamepadActive() || ZInput.IsTouchActive())
+            {
+                if (hoverItem != null && hover && cells.TryGetValue(hover, out var focused) && focused.Grid == Gui.m_playerGrid)
+                    NewDiscoveries.Hover(hoverItem);
                 tooltip.Refresh(currentTooltip, hover ? (RectTransform)hover.transform : null, hoverItem);
+            }
             else RefreshPointerTooltip(hover);
         }
 
@@ -585,7 +592,10 @@ internal sealed class ItemInterface : IDisposable
                     }
                     hits.Clear();
                     if (found && cells.TryGetValue(found, out var hovered))
+                    {
+                        if (hovered.Grid == Gui.m_playerGrid) NewDiscoveries.Hover(hovered.Item);
                         InventorySlotLocks.TryToggle(Gui, hovered.Grid, found.Position);
+                    }
                 }
                 if (pointerCell != found || overHotbarLock != onLock)
                 {
@@ -977,8 +987,11 @@ internal sealed class ItemInterface : IDisposable
             rect.anchoredPosition = new Vector2(-10000, 0);
         }
 
+        private GoldFrame unread;
+
         internal void Refresh(ItemDrop.ItemData item)
         {
+            if (Grid == InventoryGui.instance.m_playerGrid) NewDiscoveries.Slot(ref unread, rect, item);
             cheated.enabled = item?.m_cheated == true;
             if (slotLock) slotLock.Show(InventorySlotLocks.Current?.IsLocked(Grid.GetInventory(), Element.Position) == true,
                 Element.m_noteleport);
@@ -989,6 +1002,7 @@ internal sealed class ItemInterface : IDisposable
         internal void Dispose()
         {
             if (!Element) return;
+            if (unread) ItemUi.Destroy(unread.rectTransform);
             if (dropTarget)
             {
                 dropTarget.enabled = false;

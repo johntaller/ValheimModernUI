@@ -34,12 +34,20 @@ internal sealed class CraftingMenu : IDisposable
     private readonly TextMeshProUGUI categoryLabel, categoryMark, empty, title, identity;
     private readonly Button categoryButton;
     private readonly CharacterPage sheet;
+    private readonly JournalScroll report;
+    private readonly TextMeshProUGUI reportText, loreLabel;
+    private readonly Button journalButton, statsButton;
+    private readonly HudSparks sparks;
+    private readonly GoldFrame loreFrame;
+    private int shownUnread = -1;
     private readonly PlayersPage playersPage;
     private readonly LorePage lore;
     private readonly SkillsPage skills;
     private readonly AchievementsPage achievements;
     private readonly TrophiesPage trophies;
     private readonly RecipeCard card;
+    private readonly RecipePins pins;
+    private int pinRevision = -1;
     private readonly CraftingLayout layout;
     private readonly Button[] buttons;
     private readonly List<RectTransform> recipeRows = new();
@@ -57,6 +65,7 @@ internal sealed class CraftingMenu : IDisposable
     internal CraftingMenu(InventoryGui gui, Artwork art, TMP_FontAsset font, OnlinePlayers players, RecipePins pins)
     {
         Gui = gui;
+        this.pins = pins;
         this.art = art;
         this.font = font;
         style = new MenuStyle(art);
@@ -93,6 +102,14 @@ internal sealed class CraftingMenu : IDisposable
         if (gui.m_achievementsPanel)
             achievements = new AchievementsPage(body, gui, art, font);
 
+        report = new JournalScroll(body, art, "PlayerReport");
+        reportText = JournalUi.Label(report.Content, "ReportText", font, "", 17, ItemUi.Ink, true);
+        reportText.richText = true;
+        reportText.alignment = TextAlignmentOptions.TopLeft;
+        report.Root.gameObject.SetActive(false);
+        journalButton = HeaderButton("journal", "$inventory_logs");
+        statsButton = HeaderButton("stats", "$inventory_stats");
+
         // Preserve the real PvP toggle and its native restrictions.
         if (gui.m_pvp) sheet.AttachPvp(gui.m_pvp, style, art, font);
 
@@ -122,9 +139,20 @@ internal sealed class CraftingMenu : IDisposable
         for (int i = 0; i < buttons.Length; i++)
         {
             var page = (Page)i;
-            buttons[i] = MenuStyle.Button(rows[i / 4], art, font, PageTitle(page), () => Open(page), out _);
+            buttons[i] = MenuStyle.Button(rows[i / 4], art, font, PageTitle(page), () => Open(page), out var caption);
+            var icon = ItemUi.Image(buttons[i].transform, "TabIcon", art.UiKit("icon-" + page.ToString().ToLowerInvariant()));
+            icon.color = ItemUi.Accent;
+            icon.preserveAspect = true;
+            icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = new Vector2(0, 0.5f);
+            icon.rectTransform.anchoredPosition = new Vector2(15, 0);
+            icon.rectTransform.sizeDelta = new Vector2(19, 19);
+            caption.rectTransform.offsetMin = new Vector2(26, 0);
+            if (page == Page.Lore) { loreLabel = caption; caption.richText = true; }
             if (page == Page.Achievements && !gui.m_achievementsPanel) buttons[i].interactable = false;
         }
+        var loreTab = buttons[(int)Page.Lore].transform;
+        loreFrame = GoldFrame.Create(loreTab, true);
+        sparks = HudSparks.Create(loreTab, "KnowledgeSparks", 100, 34, 24);
         originalDefault = gui.m_uiGroups.Length > 2 && gui.m_uiGroups[2] ? gui.m_uiGroups[2].m_defaultElement : null;
         if (gui.m_uiGroups.Length > 2 && gui.m_uiGroups[2]) gui.m_uiGroups[2].m_defaultElement = buttons[0].gameObject;
 
@@ -269,9 +297,55 @@ internal sealed class CraftingMenu : IDisposable
             choices.GetChild((int)category).GetComponent<Button>().Select();
     }
 
+    private Button HeaderButton(string icon, string token)
+    {
+        var rect = ItemUi.Rect(content, icon + "Button");
+        rect.anchorMin = rect.anchorMax = Vector2.one;
+        rect.anchoredPosition = new Vector2(-36, -30);
+        rect.sizeDelta = new Vector2(40, 40);
+        var button = rect.gameObject.AddComponent<Button>();
+        UIKitButton.Simple(button, art, art.UiKit("icon-" + icon), 0.52f);
+        style.Claim(button.targetGraphic);
+        if (Gui.m_repairButton && Gui.m_repairButton.TryGetComponent<UITooltip>(out var source))
+        {
+            var tip = rect.gameObject.AddComponent<UITooltip>();
+            tip.m_tooltipPrefab = source.m_tooltipPrefab;
+            tip.m_text = JournalUi.Local(token);
+        }
+        button.onClick.AddListener(() =>
+        {
+            if (report.Root.gameObject.activeSelf) { ApplyPage(); return; }
+            sheet.Root.gameObject.SetActive(false);
+            lore.Root.gameObject.SetActive(false);
+            title.text = JournalUi.Local(token);
+            report.Root.gameObject.SetActive(true);
+            var text = lore.ReadReport(token);
+            reportText.text = string.IsNullOrWhiteSpace(text)
+                ? MenuStyle.Translate("No messages yet", "Сообщений пока нет") : text;
+            float height = reportText.GetPreferredValues(reportText.text, report.Content.rect.width - 16, 0).y + 16;
+            Put(reportText.rectTransform, 8, 6, 8, height);
+            report.SetHeight(height + 12, true);
+        });
+        return button;
+    }
+
+    private void RefreshKnowledge()
+    {
+        int count = NewDiscoveries.Count;
+        if (count != shownUnread)
+        {
+            shownUnread = count;
+            loreFrame.gameObject.SetActive(count > 0);
+            sparks.gameObject.SetActive(count > 0);
+            loreLabel.text = PageTitle(Page.Lore) + (count > 0 ? $" <color=#FFCC62>{count}</color>" : "");
+        }
+        if (count > 0)
+            sparks.Animate(Time.unscaledTime, ItemUi.Accent, loreFrame.rectTransform.rect.width * 0.43f, 12);
+    }
+
     private void Open(Page page)
     {
-        if (selected == page) return;
+        if (selected == page && !report.Root.gameObject.activeSelf) return;
         search.DeactivateInputField();
         choices.gameObject.SetActive(false);
         CloseNativePage();
@@ -281,6 +355,9 @@ internal sealed class CraftingMenu : IDisposable
 
     private void ApplyPage()
     {
+        report.Root.gameObject.SetActive(false);
+        journalButton.gameObject.SetActive(selected == Page.Lore);
+        statsButton.gameObject.SetActive(selected == Page.Character);
         bool crafting = selected == Page.Craft;
         var player = Player.m_localPlayer;
         Gui.m_crafting.gameObject.SetActive(crafting);
@@ -339,18 +416,21 @@ internal sealed class CraftingMenu : IDisposable
             pendingFilter = true;
             ApplyPage();
         }
+        RefreshKnowledge();
         identity.text = player.GetPlayerName();
         if (selected == Page.Trophies) trophies.Refresh();
-        if (selected == Page.Lore) lore.Refresh();
+        if (selected == Page.Lore && !report.Root.gameObject.activeSelf) lore.Refresh();
         if (selected == Page.Skills) skills.Refresh(tabsGroup.interactable);
         if (selected == Page.Achievements) achievements?.Refresh();
         sheet.Refresh(player);
         playersPage.Refresh();
 
         if (selected == Page.Craft) layout.Refresh();
+        if (pinRevision != pins.PinRevision) pendingFilter = true;
         if (pendingFilter && selected == Page.Craft)
         {
             pendingFilter = false;
+            pinRevision = pins.PinRevision;
             RecipeBaseHeight(Gui) = Mathf.Max(1, scrollViewport.rect.height);
             RebuildRecipes(Gui, false);
             if (recipeScroll) recipeScroll.verticalNormalizedPosition = 1;
@@ -514,10 +594,42 @@ internal sealed class CraftingMenu : IDisposable
             recipes = recipes.FindAll(menu.Allows);
         }
 
-        private static void Postfix(InventoryGui __instance, System.Collections.ICollection ___m_availableRecipes)
+        private static readonly System.Type Pair = AccessTools.Inner(typeof(InventoryGui), "RecipeDataPair");
+        private static readonly System.Reflection.PropertyInfo RecipeProperty = AccessTools.Property(Pair, "Recipe");
+        private static readonly System.Reflection.PropertyInfo Element = AccessTools.Property(Pair, "InterfaceElement");
+
+        // The game sorts its private RecipeDataPair list after creating the buttons.
+        // Move each pair with its button, preserving native order within both groups.
+        private static void Prioritize(CraftingMenu menu, System.Collections.IList pairs)
+        {
+            if (menu.pins.Ids.Count == 0 || !menu.Gui.InCraftTab()) return;
+            var pinned = new List<object>();
+            var other = new List<object>();
+            foreach (object pair in pairs)
+            {
+                var recipe = (Recipe)RecipeProperty.GetValue(pair);
+                if (RecipePins.CanPin(recipe) && menu.pins.Contains(RecipePins.Id(recipe)))
+                {
+                    pinned.Add(pair);
+                    GoldFrame.Create(((GameObject)Element.GetValue(pair)).transform, false);
+                }
+                else other.Add(pair);
+            }
+            if (pinned.Count == 0) return;
+            pinned.AddRange(other);
+            for (int i = 0; i < pinned.Count; i++)
+            {
+                pairs[i] = pinned[i];
+                var row = (RectTransform)((GameObject)Element.GetValue(pinned[i])).transform;
+                row.anchoredPosition = new Vector2(0, -i * menu.Gui.m_recipeListSpace);
+            }
+        }
+
+        private static void Postfix(InventoryGui __instance, System.Collections.IList ___m_availableRecipes)
         {
             var menu = current;
             if (menu?.Gui != __instance) return;
+            Prioritize(menu, ___m_availableRecipes);
             menu.count = ___m_availableRecipes.Count;
             menu.StyleRecipeRows();
         }

@@ -24,7 +24,9 @@ internal sealed class Artwork : IDisposable
                 Load(name, Path.Combine(directory, name + ".png"), log);
 
             foreach (string name in new[] { "button-long", "button-simple", "icon-arrow", "icon-backpack", "icon-bin",
-                "icon-info", "icon-play", "ornament-line", "ornament-quadedges" })
+                "icon-info", "icon-play",
+                "icon-craft", "icon-character", "icon-skills", "icon-lore", "icon-trophies", "icon-achievements", "icon-players", "icon-journal", "icon-stats", "icon-menu", "icon-infinity",
+                "ornament-line", "ornament-quadedges" })
                 Load("uikit." + name, Path.Combine(directory, "uikit", name + ".png"), log);
         }
         catch { Dispose(); throw; }

@@ -13,6 +13,8 @@ internal sealed class BuildPlanner : IDisposable
     private static readonly AccessTools.FieldRef<Hud, Piece> Hovered =
         AccessTools.FieldRefAccess<Hud, Piece>("m_hoveredPiece");
 
+    private readonly List<BuildUiPieceButton> pieceButtons = new();
+    private readonly Dictionary<BuildUiPieceButton, GoldFrame> highlights = new();
     private readonly Hud hud;
     private readonly RecipePins pins;
     private readonly Artwork art;
@@ -172,7 +174,37 @@ internal sealed class BuildPlanner : IDisposable
         if (Time.unscaledTime >= nextStock)
         {
             nextStock = Time.unscaledTime + 0.15f;
+            HighlightPieces();
             DrawStock(player);
+        }
+    }
+
+    // BuildUi pools and rebinds buttons when the user changes tag or search.
+    private void HighlightPieces()
+    {
+        if (NewDiscoveries.Count == 0 && highlights.Count == 0) return;
+        hud.m_buildUi.GetComponentsInChildren(false, pieceButtons);
+        foreach (var button in pieceButtons)
+        {
+            bool show = button.Piece && NewDiscoveries.Has("building:" + button.Piece.m_name);
+            highlights.TryGetValue(button, out var mark);
+            if (show && !mark) highlights[button] = mark = GoldFrame.Create(button.transform, true);
+            if (mark && mark.gameObject.activeSelf != show) mark.gameObject.SetActive(show);
+        }
+    }
+
+    [HarmonyPatch]
+    private static class PieceHover
+    {
+        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(BuildUiPieceButton), "OnPointerEnter");
+            yield return AccessTools.Method(typeof(BuildUiPieceButton), "OnClickButton");
+        }
+
+        private static void Postfix(BuildUiPieceButton __instance)
+        {
+            if (__instance.Piece) NewDiscoveries.Read("building:" + __instance.Piece.m_name);
         }
     }
 
@@ -291,6 +323,7 @@ internal sealed class BuildPlanner : IDisposable
     public void Dispose()
     {
         Close();
+        foreach (var frame in highlights.Values) if (frame) ItemUi.Destroy(frame.rectTransform);
         style.Dispose();
         ItemUi.Destroy(panel);
     }
