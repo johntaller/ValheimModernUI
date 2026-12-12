@@ -50,10 +50,11 @@ internal sealed class UpdateNotice : IDisposable
     internal IEnumerator Check()
     {
         if (!enabled.Value) yield break;
-        var releases = new List<JToken>();
+        var releases = new UpdateRelease.Search(Installed);
         float deadline = Time.realtimeSinceStartup + CheckTimeout;
         for (int page = 1; ; page++)
         {
+            if (!enabled.Value) yield break;
             float remaining = deadline - Time.realtimeSinceStartup;
             if (remaining <= 0)
             {
@@ -65,12 +66,13 @@ internal sealed class UpdateNotice : IDisposable
             yield return operation;
             try
             {
+                if (!enabled.Value) yield break;
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     log.LogInfo($"Update check skipped: {request.error}");
                     yield break;
                 }
-                releases.AddRange(JArray.Parse(request.downloadHandler.text));
+                releases.AddPage(JArray.Parse(request.downloadHandler.text));
                 if (!UpdateRelease.HasNextPage(request.GetResponseHeader("Link"))) break;
             }
             catch (Exception ex)
@@ -83,7 +85,7 @@ internal sealed class UpdateNotice : IDisposable
                 ReleaseRequest();
             }
         }
-        release = UpdateRelease.Find(releases, Installed, skipped.Value);
+        release = releases.Result(skipped.Value);
         if (release != null) log.LogInfo($"Update available: {release.Version} (installed {Installed}).");
         else log.LogInfo($"No update to show (installed {Installed}).");
     }
