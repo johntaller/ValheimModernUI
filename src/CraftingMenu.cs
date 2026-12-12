@@ -35,6 +35,8 @@ internal sealed class CraftingMenu : IDisposable
     private readonly Button categoryButton;
     private readonly CharacterPage sheet;
     private readonly PlayersPage playersPage;
+    private readonly LorePage lore;
+    private readonly SkillsPage skills;
     private readonly InlinePage[] pages;
     private readonly RecipeCard card;
     private readonly CraftingLayout layout;
@@ -82,9 +84,8 @@ internal sealed class CraftingMenu : IDisposable
         sheet = new CharacterPage(body, art, font);
         playersPage = new PlayersPage(body, gui, players, art, font);
         pages = new InlinePage[7];
-        pages[(int)Page.Skills] = new InlinePage(gui.m_skillsDialog.transform, body, style, PageTitle(Page.Skills));
-        pages[(int)Page.Lore] = new InlinePage(gui.m_textsDialog.transform, body, style, PageTitle(Page.Lore),
-            MenuStyle.Translate("Valheim compendium", "Компендиум Valheim"), MenuStyle.Translate("Texts", "Тексты"));
+        skills = new SkillsPage(body, art, font);
+        lore = new LorePage(body, gui.m_textsDialog, art, font);
         pages[(int)Page.Trophies] = new InlinePage(gui.m_trophiesPanel.transform, body, style, PageTitle(Page.Trophies));
         if (gui.m_achievementsPanel)
             pages[(int)Page.Achievements] = new InlinePage(gui.m_achievementsPanel.transform, body, style,
@@ -257,8 +258,8 @@ internal sealed class CraftingMenu : IDisposable
 
         switch (selected)
         {
-            case Page.Skills: Gui.OnOpenSkills(); break;
-            case Page.Lore: Gui.OnOpenTexts(); break;
+            case Page.Skills: skills.Open(player, buttons[(int)Page.Skills]); break;
+            case Page.Lore: lore.Open(player); break;
             case Page.Trophies: Gui.OnOpenTrophies(); break;
             case Page.Achievements: Gui.OnOpenAchievements(); break;
         }
@@ -269,8 +270,8 @@ internal sealed class CraftingMenu : IDisposable
     {
         switch (selected)
         {
-            case Page.Skills: Gui.m_skillsDialog.gameObject.SetActive(false); break;
-            case Page.Lore: Gui.m_textsDialog.gameObject.SetActive(false); break;
+            case Page.Skills: skills.Close(); break;
+            case Page.Lore: lore.Root.gameObject.SetActive(false); break;
             case Page.Trophies: Gui.OnCloseTrophies(); break;
             case Page.Achievements: Gui.OnCloseAchievements(); break;
         }
@@ -302,6 +303,8 @@ internal sealed class CraftingMenu : IDisposable
         var page = pages[(int)selected];
         if (page != null && !page.Active) Open(Page.Craft);
         else page?.Fit();
+        if (selected == Page.Lore) lore.Refresh();
+        if (selected == Page.Skills) skills.Refresh(tabsGroup.interactable);
         sheet.Refresh(player);
         playersPage.Refresh();
 
