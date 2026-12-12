@@ -18,6 +18,7 @@ internal sealed class ItemInterface : IDisposable
     private readonly OnlinePlayers players;
     private readonly RecipePins pins = new();
     private readonly RecipePinsView hudPins;
+    private readonly BuildPlanner buildPlanner;
     private readonly QuickSlot[] quickSlots = new QuickSlot[QuickSlots];
     private readonly QuickSlot[] sideSlots = new QuickSlot[EquipmentInventory.QuickSlotCount];
     private float nextBindingLabels;
@@ -30,13 +31,14 @@ internal sealed class ItemInterface : IDisposable
     private InventoryPanel panel;
     private CraftingMenu crafting;
 
-    internal ItemInterface(HotkeyBar hotbar, Artwork art, TMP_FontAsset font, OnlinePlayers players)
+    internal ItemInterface(Hud hud, HotkeyBar hotbar, Artwork art, TMP_FontAsset font, OnlinePlayers players)
     {
         this.hotbar = hotbar;
         hotbarRoot = (RectTransform)hotbar.transform;
         this.art = art;
         this.font = font;
         this.players = players;
+        buildPlanner = BuildPlanner.Create(hud, pins, art, font);
         var template = (RectTransform)hotbar.m_elementPrefab.transform;
         float pitch = hotbar.m_elementSpace;
         Vector2 size = template.rect.size;
@@ -65,9 +67,10 @@ internal sealed class ItemInterface : IDisposable
         hudPins = new RecipePinsView(hotbarRoot, "NewUI_HudRecipePins", pins, art, font);
     }
 
-    internal void Refresh(InventoryGui gui, Player player, bool showHudPins)
+    internal void Refresh(InventoryGui gui, Player player, bool showHudPins, bool showBuildPlanner)
     {
         pins.Refresh(player);
+        buildPlanner?.Refresh(player, showBuildPlanner);
         if (panel != null && (!gui || panel.Gui != gui)) ReleasePanel();
         if (crafting != null && (!gui || crafting.Gui != gui)) ReleaseCrafting();
         if (crafting == null && gui && gui.m_crafting && gui.m_info && gui.m_recipeListRoot)
@@ -165,6 +168,7 @@ internal sealed class ItemInterface : IDisposable
     public void Dispose()
     {
         hudPins.Dispose();
+        buildPlanner?.Dispose();
         ReleaseCrafting();
         ReleasePanel();
         foreach (var entry in nativeQuickSlots.Values) entry.Hidden.Restore();

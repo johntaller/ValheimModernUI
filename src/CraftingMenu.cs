@@ -25,17 +25,20 @@ internal sealed class CraftingMenu : IDisposable
     private readonly TMP_FontAsset font;
     private readonly MenuStyle style;
     private readonly RectTransform tabs, content, filters;
-    private readonly CanvasGroup tabsGroup;
+    private readonly CanvasGroup tabsGroup, contentGroup;
     private readonly Input search;
     private readonly RectTransform choices;
     private readonly ScrollRect recipeScroll;
     private readonly CanvasGroup scrollbarGroup;
     private readonly RectTransform scrollViewport;
-    private readonly TextMeshProUGUI categoryLabel, empty, title, identity;
+    private readonly TextMeshProUGUI categoryLabel, categoryMark, empty, title, identity;
     private readonly Button categoryButton;
     private readonly CharacterPage sheet;
     private readonly PlayersPage playersPage;
-    private readonly InlinePage[] pages;
+    private readonly LorePage lore;
+    private readonly SkillsPage skills;
+    private readonly AchievementsPage achievements;
+    private readonly TrophiesPage trophies;
     private readonly RecipeCard card;
     private readonly CraftingLayout layout;
     private readonly Button[] buttons;
@@ -46,6 +49,7 @@ internal sealed class CraftingMenu : IDisposable
     private Page selected;
     private Category category;
     private string query = "";
+    private string resourceFilter;
     private int count = -1;
     private bool wasOpen, pendingFilter;
     private float nextStyleScan;
@@ -66,6 +70,8 @@ internal sealed class CraftingMenu : IDisposable
         var craft = gui.m_crafting;
         content = ItemUi.Rect(craft.parent, "NewUI_InventoryPage");
         new MenuRect(craft).ApplyTo(content);
+        contentGroup = content.gameObject.AddComponent<CanvasGroup>();
+        contentGroup.ignoreParentGroups = true;
         content.SetSiblingIndex(craft.GetSiblingIndex() + 1);
         var backdrop = ItemUi.Image(content, "Background", art["panel"]);
         backdrop.raycastTarget = true;
@@ -81,14 +87,11 @@ internal sealed class CraftingMenu : IDisposable
         ItemUi.Stretch(body, new Vector2(16, 14), new Vector2(-16, -65));
         sheet = new CharacterPage(body, art, font);
         playersPage = new PlayersPage(body, gui, players, art, font);
-        pages = new InlinePage[7];
-        pages[(int)Page.Skills] = new InlinePage(gui.m_skillsDialog.transform, body, style, PageTitle(Page.Skills));
-        pages[(int)Page.Lore] = new InlinePage(gui.m_textsDialog.transform, body, style, PageTitle(Page.Lore),
-            MenuStyle.Translate("Valheim compendium", "Компендиум Valheim"), MenuStyle.Translate("Texts", "Тексты"));
-        pages[(int)Page.Trophies] = new InlinePage(gui.m_trophiesPanel.transform, body, style, PageTitle(Page.Trophies));
+        skills = new SkillsPage(body, art, font);
+        lore = new LorePage(body, gui.m_textsDialog, art, font);
+        trophies = new TrophiesPage(body, art, font);
         if (gui.m_achievementsPanel)
-            pages[(int)Page.Achievements] = new InlinePage(gui.m_achievementsPanel.transform, body, style,
-                PageTitle(Page.Achievements));
+            achievements = new AchievementsPage(body, gui, art, font);
 
         // Preserve the real PvP toggle and its native restrictions.
         if (gui.m_pvp) sheet.AttachPvp(gui.m_pvp, style, art, font);
@@ -155,8 +158,11 @@ internal sealed class CraftingMenu : IDisposable
         Put((RectTransform)categoryButton.transform, 0, 37, 0, 29);
         categoryLabel.alignment = TextAlignmentOptions.MidlineLeft;
         ItemUi.Stretch(categoryLabel.rectTransform, new Vector2(10, 0), new Vector2(-21, 0));
-        var chevron = MenuStyle.Label(categoryButton.transform, "Chevron", font, "▼", 11, ItemUi.Accent, TextAlignmentOptions.MidlineRight);
-        ItemUi.Stretch(chevron.rectTransform, Vector2.zero, new Vector2(-9, 0));
+        categoryMark = MenuStyle.Label(categoryButton.transform, "Chevron", font, "▼", 13, ItemUi.Accent, TextAlignmentOptions.MidlineRight);
+        categoryLabel.textWrappingMode = TextWrappingModes.NoWrap;
+        categoryLabel.overflowMode = TextOverflowModes.Ellipsis;
+        categoryLabel.richText = false;
+        ItemUi.Stretch(categoryMark.rectTransform, Vector2.zero, new Vector2(-9, 0));
         empty = MenuStyle.Label(filters, "EmptyRecipes", font, "", 14, ItemUi.Muted, TextAlignmentOptions.Center);
         empty.textWrappingMode = TextWrappingModes.Normal;
         Put(empty.rectTransform, 9, 100, 9, 52);
@@ -225,8 +231,39 @@ internal sealed class CraftingMenu : IDisposable
         return panel;
     }
 
+    internal static void ShowRecipesUsing(InventoryGui gui, ItemDrop.ItemData item)
+    {
+        var menu = current;
+        if (menu?.Gui != gui || !RecipePins.CanEdit(gui)) return;
+        menu.Open(Page.Craft);
+        menu.category = Category.All;
+        menu.search.SetTextWithoutNotify("");
+        menu.query = "";
+        menu.resourceFilter = item.m_shared.m_name;
+        string name = JournalUi.Local(menu.resourceFilter);
+        menu.categoryLabel.text = MenuStyle.Translate($"Uses {name}", $"Ресурс: {name}");
+        menu.categoryMark.text = "×";
+        menu.choices.gameObject.SetActive(false);
+        gui.OnTabCraftPressed();
+        menu.pendingFilter = true;
+    }
+
+    private void ClearResourceFilter()
+    {
+        if (resourceFilter == null) return;
+        resourceFilter = null;
+        categoryLabel.text = CategoryTitle(category);
+        categoryMark.text = "▼";
+        pendingFilter = true;
+    }
+
     private void ShowCategories()
     {
+        if (resourceFilter != null)
+        {
+            ClearResourceFilter();
+            return;
+        }
         choices.gameObject.SetActive(!choices.gameObject.activeSelf);
         if (choices.gameObject.activeSelf && ZInput.IsGamepadActive())
             choices.GetChild((int)category).GetComponent<Button>().Select();
@@ -257,22 +294,21 @@ internal sealed class CraftingMenu : IDisposable
 
         switch (selected)
         {
-            case Page.Skills: Gui.OnOpenSkills(); break;
-            case Page.Lore: Gui.OnOpenTexts(); break;
-            case Page.Trophies: Gui.OnOpenTrophies(); break;
-            case Page.Achievements: Gui.OnOpenAchievements(); break;
+            case Page.Skills: skills.Open(player); break;
+            case Page.Lore: lore.Open(player); break;
+            case Page.Trophies: trophies.Open(player); break;
+            case Page.Achievements: achievements?.Open(player); break;
         }
-        pages[(int)selected]?.Fit();
     }
 
     private void CloseNativePage()
     {
         switch (selected)
         {
-            case Page.Skills: Gui.m_skillsDialog.gameObject.SetActive(false); break;
-            case Page.Lore: Gui.m_textsDialog.gameObject.SetActive(false); break;
-            case Page.Trophies: Gui.OnCloseTrophies(); break;
-            case Page.Achievements: Gui.OnCloseAchievements(); break;
+            case Page.Skills: skills.Root.gameObject.SetActive(false); break;
+            case Page.Lore: lore.Root.gameObject.SetActive(false); break;
+            case Page.Trophies: trophies.Root.gameObject.SetActive(false); break;
+            case Page.Achievements: achievements?.Close(); break;
         }
     }
 
@@ -286,12 +322,17 @@ internal sealed class CraftingMenu : IDisposable
         if (tabs.gameObject.activeSelf != open) tabs.gameObject.SetActive(open);
         if (!open)
         {
-            if (wasOpen) Open(Page.Craft);
+            if (wasOpen)
+            {
+                ClearResourceFilter();
+                Open(Page.Craft);
+            }
             wasOpen = false;
             return;
         }
         tabsGroup.interactable = tabsGroup.blocksRaycasts = !Menu.IsVisible() && !Console.IsVisible() &&
             !Gui.m_variantDialog.gameObject.activeSelf && !Gui.m_splitDialog.IsActive;
+        contentGroup.interactable = contentGroup.blocksRaycasts = tabsGroup.interactable;
         if (!wasOpen)
         {
             wasOpen = true;
@@ -299,9 +340,10 @@ internal sealed class CraftingMenu : IDisposable
             ApplyPage();
         }
         identity.text = player.GetPlayerName();
-        var page = pages[(int)selected];
-        if (page != null && !page.Active) Open(Page.Craft);
-        else page?.Fit();
+        if (selected == Page.Trophies) trophies.Refresh();
+        if (selected == Page.Lore) lore.Refresh();
+        if (selected == Page.Skills) skills.Refresh();
+        if (selected == Page.Achievements) achievements?.Refresh();
         sheet.Refresh(player);
         playersPage.Refresh();
 
@@ -330,7 +372,9 @@ internal sealed class CraftingMenu : IDisposable
         bool noRecipes = count == 0;
         if (empty.gameObject.activeSelf != noRecipes) empty.gameObject.SetActive(noRecipes);
         if (noRecipes)
-            empty.text = query.Length > 0 || category != Category.All
+            empty.text = resourceFilter != null
+                ? MenuStyle.Translate("No matching recipes here", "Здесь нет подходящих рецептов")
+                : query.Length > 0 || category != Category.All
                 ? MenuStyle.Translate("No matching recipes", "Нет подходящих рецептов")
                 : MenuStyle.Translate("No recipes available", "Нет доступных рецептов");
     }
@@ -374,9 +418,21 @@ internal sealed class CraftingMenu : IDisposable
     {
         var item = recipe.m_item.m_itemData.m_shared;
         if (category != Category.All && GetCategory(item) != category) return false;
+        if (resourceFilter != null && !UsesMaterial(recipe, resourceFilter)) return false;
         if (query.Length == 0) return true;
         string name = Localization.instance.Localize(item.m_name);
         return CultureInfo.CurrentCulture.CompareInfo.IndexOf(name, query, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+    }
+
+    private static bool UsesMaterial(Recipe recipe, string material)
+    {
+        if (!RecipePins.CanPin(recipe)) return false;
+        bool upgrader = recipe.m_craftingStation && recipe.m_craftingStation.m_upgrader;
+        foreach (var cost in recipe.m_resources ?? Array.Empty<Piece.Requirement>())
+            if (cost != null && cost.m_resItem && cost.GetAmount(1) > 0 && cost.m_upgraderResource == upgrader &&
+                cost.m_resItem.m_itemData.m_shared.m_name == material)
+                return true;
+        return false;
     }
 
     private static Category GetCategory(ItemDrop.ItemData.SharedData item)
@@ -437,6 +493,7 @@ internal sealed class CraftingMenu : IDisposable
             RecipeBaseHeight(Gui) = recipeBaseHeight;
             if (Gui.m_uiGroups.Length > 2 && Gui.m_uiGroups[2]) Gui.m_uiGroups[2].m_defaultElement = originalDefault;
         }
+        achievements?.Dispose();
         card?.Dispose();
         style.Dispose();
         ItemUi.Destroy(tabs);
@@ -451,7 +508,9 @@ internal sealed class CraftingMenu : IDisposable
         private static void Prefix(InventoryGui __instance, ref List<Recipe> recipes)
         {
             var menu = current;
-            if (menu?.Gui != __instance || menu.category == Category.All && menu.query.Length == 0) return;
+            if (menu?.Gui == __instance && menu.resourceFilter != null && !__instance.InCraftTab())
+                menu.ClearResourceFilter();
+            if (menu?.Gui != __instance || menu.category == Category.All && menu.query.Length == 0 && menu.resourceFilter == null) return;
             recipes = recipes.FindAll(menu.Allows);
         }
 
