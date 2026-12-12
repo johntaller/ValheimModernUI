@@ -173,7 +173,7 @@ internal sealed class UpdateNotice : IDisposable
         HudStyle.Center(panel.rectTransform, 0, 0, 560, 236);
 
         var title = MenuStyle.Label(panel.transform, "Title", HudStyle.BrandFont(font),
-            MenuStyle.Translate("Update available", "Р”РѕСЃС‚СѓРїРЅРѕ РѕР±РЅРѕРІР»РµРЅРёРµ"), 26, ItemUi.Accent);
+            MenuStyle.Translate("Update available", "Доступно обновление"), 26, ItemUi.Accent);
         title.fontStyle = FontStyles.Normal;
         CraftingMenu.Put(title.rectTransform, 26, 18, 26, 36);
         var rule = ItemUi.Image(panel.transform, "Rule", art["meter-fill"]);
@@ -182,7 +182,7 @@ internal sealed class UpdateNotice : IDisposable
 
         var text = MenuStyle.Label(panel.transform, "Text", font, MenuStyle.Translate(
                 $"Valheim Modern UI <color=#E8BC77>{release.Version}</color> is out.\nYou have {Installed}.",
-                $"Р’С‹С€Р»Р° Valheim Modern UI <color=#E8BC77>{release.Version}</color>.\nРЈ РІР°СЃ СѓСЃС‚Р°РЅРѕРІР»РµРЅР° {Installed}."),
+                $"Вышла Valheim Modern UI <color=#E8BC77>{release.Version}</color>.\nУ вас установлена {Installed}."),
             18, ItemUi.Ink, TextAlignmentOptions.TopLeft);
         text.textWrappingMode = TextWrappingModes.Normal;
         text.richText = true;
@@ -190,9 +190,9 @@ internal sealed class UpdateNotice : IDisposable
 
         var buttons = ItemUi.Rect(panel.transform, "Buttons");
         CraftingMenu.Put(buttons, 24, 166, 24, 44);
-        var download = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Download", "РЎРєР°С‡Р°С‚СЊ"), Download, out _, 17);
-        laterButton = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Later", "РџРѕР·Р¶Рµ"), Close, out _, 17);
-        var skip = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Skip version", "РџСЂРѕРїСѓСЃС‚РёС‚СЊ РІРµСЂСЃРёСЋ"), Skip, out _, 17);
+        var download = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Download", "Скачать"), Download, out _, 17);
+        laterButton = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Later", "Позже"), Close, out _, 17);
+        var skip = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Skip version", "Пропустить версию"), Skip, out _, 17);
         skip.name = "SkipVersion";
         laterButton.name = "Later";
         download.name = "Download";
