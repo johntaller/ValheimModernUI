@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">$(VALHEIM_GAME_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildProgramFiles32)/Steam/steamapps/common/Valheim</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(HOME)/Library/Application Support/Steam/steamapps/common/Valheim</GameDir>
+    <ManagedDir Condition="'$(ManagedDir)' == '' and Exists('$(GameDir)/valheim_Data/Managed')">$(GameDir)/valheim_Data/Managed</ManagedDir>
+    <ManagedDir Condition="'$(ManagedDir)' == '' and Exists('$(GameDir)/valheim.app')">$(GameDir)/valheim.app/Contents/Resources/Data/Managed</ManagedDir>
+    <CoreDir Condition="'$(CoreDir)' == ''">$(GameDir)/BepInEx/core</CoreDir>
+  </PropertyGroup>
+</Project>

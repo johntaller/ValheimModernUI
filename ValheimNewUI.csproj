@@ -5,12 +5,12 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <LangVersion>10</LangVersion>
     <Version>0.2.31-alpha</Version>
-    <ManagedDir Condition="'$(ManagedDir)' == ''">$(GameDir)/valheim.app/Contents/Resources/Data/Managed</ManagedDir>
-    <CoreDir>$(GameDir)/BepInEx/core</CoreDir>
   </PropertyGroup>
-  <Target Name="CheckGameReferences" BeforeTargets="ResolveAssemblyReferences"
-          Condition="!Exists('$(ManagedDir)/assembly_valheim.dll') Or !Exists('$(CoreDir)/BepInEx.dll')">
-    <Error Text="Pass -p:GameDir=&quot;/path/to/Valheim&quot; (folder containing BepInEx). Override -p:ManagedDir if needed." />
+  <Target Name="CheckGameReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(ManagedDir)/assembly_valheim.dll')"
+           Text="Valheim assemblies not found for '$(GameDir)'. Set VALHEIM_GAME_DIR or pass -p:GameDir=... or -p:ManagedDir=..." />
+    <Error Condition="!Exists('$(CoreDir)/BepInEx.dll') Or !Exists('$(CoreDir)/0Harmony.dll')"
+           Text="BepInEx.dll and 0Harmony.dll are required in '$(CoreDir)'. Check BepInEx or pass -p:CoreDir=..." />
   </Target>
   <ItemGroup>
     <Reference Include="$(CoreDir)/0Harmony.dll" Private="false" />

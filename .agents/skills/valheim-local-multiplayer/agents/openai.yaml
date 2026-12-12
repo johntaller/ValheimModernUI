@@ -1,0 +1,4 @@
+interface:
+  display_name: "Valheim Local Multiplayer"
+  short_description: "Run two isolated Valheim clients in DEVWORLD"
+  default_prompt: "Use $valheim-local-multiplayer to verify both test players enter DEVWORLD."

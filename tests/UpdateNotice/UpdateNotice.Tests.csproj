@@ -2,8 +2,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <ManagedDir Condition="'$(ManagedDir)' == ''">$(GameDir)/valheim.app/Contents/Resources/Data/Managed</ManagedDir>
   </PropertyGroup>
+  <Target Name="CheckGameReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(ManagedDir)/Newtonsoft.Json.dll')"
+           Text="Newtonsoft.Json.dll not found for '$(GameDir)'. Set VALHEIM_GAME_DIR or pass -p:ManagedDir=..." />
+  </Target>
   <ItemGroup>
     <Compile Include="../../src/UpdateRelease.cs" Link="UpdateRelease.cs" />
     <Reference Include="$(ManagedDir)/Newtonsoft.Json.dll" />
