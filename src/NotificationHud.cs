@@ -92,7 +92,7 @@ internal sealed class NotificationHud : IDisposable
         float itemsTop = Stack(items, itemDiscoveries, now, discoveryRight - (hasBuildings ? column + 12 : 0), discoveryBottom, column, hideDiscoveries, hidden);
         float buildingsTop = Stack(buildings, buildingDiscoveries, now, discoveryRight, discoveryBottom, column, hideDiscoveries, hidden);
         bool showGlow = Mathf.Max(itemsTop, buildingsTop) > discoveryBottom;
-        if (glow.gameObject.activeSelf != showGlow) glow.gameObject.SetActive(showGlow);
+        glow.RefreshGlow(showGlow, hideDiscoveries || hidden, now);
         bool death = deathNotice != null && now < deathNotice.Expires;
         announcement.Show(death ? deathNotice : !covered && !hidden ? biomeNotice : null, now);
     }

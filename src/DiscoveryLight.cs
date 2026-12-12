@@ -8,6 +8,8 @@ internal sealed class DiscoveryLight : MaskableGraphic
 {
     private bool wave;
     private float start;
+    private bool glowing;
+    private float transitionStart, initialAlpha;
 
     internal static DiscoveryLight Create(Transform parent, bool wave)
     {
@@ -19,7 +21,8 @@ internal sealed class DiscoveryLight : MaskableGraphic
         else
         {
             rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.right;
-            rect.sizeDelta = new Vector2(650, 615);
+            rect.sizeDelta = new Vector2(325, 307.5f);
+            rect.gameObject.SetActive(false);
         }
         return light;
     }
@@ -31,6 +34,39 @@ internal sealed class DiscoveryLight : MaskableGraphic
     }
 
     internal void Restart() => start = Time.unscaledTime;
+
+    internal void RefreshGlow(bool showing, bool obscured, float now)
+    {
+        if (!showing && !gameObject.activeSelf) return;
+        if (!showing && obscured)
+        {
+            glowing = false;
+            gameObject.SetActive(false);
+            return;
+        }
+
+        if (glowing != showing)
+        {
+            // Resume from the current opacity if another batch arrives mid-fade.
+            initialAlpha = gameObject.activeSelf ? canvasRenderer.GetAlpha() : 0;
+            transitionStart = now;
+            glowing = showing;
+            if (showing) gameObject.SetActive(true);
+        }
+
+        float elapsed = now - transitionStart;
+        if (showing)
+        {
+            float pulse = 0.8f + 0.2f * Mathf.Cos(elapsed * (2 * Mathf.PI / 3f));
+            canvasRenderer.SetAlpha(Mathf.SmoothStep(initialAlpha, pulse, elapsed / 0.25f));
+        }
+        else
+        {
+            const float fadeDuration = 0.9f;
+            canvasRenderer.SetAlpha(Mathf.SmoothStep(initialAlpha, 0, elapsed / fadeDuration));
+            if (elapsed >= fadeDuration) gameObject.SetActive(false);
+        }
+    }
 
     private void Update()
     {
