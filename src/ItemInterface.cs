@@ -236,7 +236,7 @@ internal sealed class ItemInterface : IDisposable
             binding.alignment = TextAlignmentOptions.TopLeft;
             // Rebound keys such as "Left Shift" shrink to the slot width.
             binding.textWrappingMode = TextWrappingModes.NoWrap;
-            binding.overflowMode = TextOverflowModes.Ellipsis;
+            binding.overflowMode = HudStyle.ClippedText(binding);
             binding.enableAutoSizing = true;
             binding.fontSizeMin = 8;
             binding.fontSizeMax = binding.fontSize;
