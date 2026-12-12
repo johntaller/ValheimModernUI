@@ -160,16 +160,15 @@ internal sealed class HotbarLock
         var inset = rect.sizeDelta / 16;
         ItemUi.Stretch(icon.rectTransform, inset, -inset);
         icon.enabled = true;
-        if (gui.m_repairButton && gui.m_repairButton.TryGetComponent<UITooltip>(out var nativeTip)
-            && nativeTip.m_tooltipPrefab)
-        {
-            var tip = face.gameObject.AddComponent<UITooltip>();
-            tip.m_tooltipPrefab = nativeTip.m_tooltipPrefab;
-            tip.m_text = MenuStyle.Translate(
-                "When the hotbar is locked, quick stacking skips hotbar items.",
-                "Если замок закрыт, быстрое складывание не переносит предметы с хотбара в хранилище.");
-        }
     }
+
+    internal bool IsTarget(GameObject target) => target == button.gameObject;
+
+    internal void ShowTooltip(ItemTooltip tooltip) =>
+        tooltip.RefreshInfo(null, MenuStyle.Translate("Hotbar lock", "Блокировка хотбара"),
+            MenuStyle.Translate(
+                "When the hotbar is locked, quick stacking skips hotbar items.",
+                "Если замок закрыт, быстрое складывание не переносит предметы с хотбара в хранилище."), null, ZInput.pointerPosition);
 
     internal void Refresh(RectTransform first, bool blocked)
     {

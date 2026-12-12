@@ -365,6 +365,7 @@ internal sealed class ItemInterface : IDisposable
         private readonly List<RaycastResult> hits = new();
         private PointerEventData pointer;
         private InventoryElement pointerCell;
+        private bool overHotbarLock;
         private float pointedAt;
         private int inputFrame = -1;
         private bool wasOpen, laidOut, foundBackdrops;
@@ -563,6 +564,7 @@ internal sealed class ItemInterface : IDisposable
                 || Gui.m_splitDialog.IsActive || Gui.m_variantDialog.gameObject.activeSelf;
             if (blocked)
             {
+                overHotbarLock = false;
                 pointerCell = null;
                 tooltip.Refresh(null, null, null);
                 return;
@@ -572,24 +574,33 @@ internal sealed class ItemInterface : IDisposable
                 inputFrame = Time.frameCount;
                 var eventSystem = EventSystem.current;
                 InventoryElement found = null;
+                bool onLock = false;
                 if (eventSystem)
                 {
                     if (pointer == null) pointer = new PointerEventData(eventSystem);
                     pointer.position = ZInput.pointerPosition;
                     eventSystem.RaycastAll(pointer, hits);
-                    if (hits.Count > 0) found = hits[0].gameObject.GetComponentInParent<InventoryElement>();
+                    if (hits.Count > 0)
+                    {
+                        var target = hits[0].gameObject;
+                        onLock = hotbarLock.IsTarget(target);
+                        found = target.GetComponentInParent<InventoryElement>();
+                    }
                     hits.Clear();
                     if (found && cells.TryGetValue(found, out var hovered))
                         InventorySlotLocks.TryToggle(Gui, hovered.Grid, found.Position);
                 }
-                if (pointerCell != found)
+                if (pointerCell != found || overHotbarLock != onLock)
                 {
+                    overHotbarLock = onLock;
                     pointerCell = found;
                     pointedAt = Time.unscaledTime;
                     if (nativeHover && nativeHover != pointerCell) UITooltip.HideTooltip();
                 }
             }
-            if (pointerCell && cells.TryGetValue(pointerCell, out var slot) && Time.unscaledTime - pointedAt >= 0.5f)
+            bool ready = Time.unscaledTime - pointedAt >= 0.5f;
+            if (ready && overHotbarLock) hotbarLock.ShowTooltip(tooltip);
+            else if (ready && pointerCell && cells.TryGetValue(pointerCell, out var slot))
                 tooltip.RefreshPointer(pointerCell.m_tooltip, slot.Item);
             else tooltip.Refresh(null, null, null);
         }
@@ -810,6 +821,7 @@ internal sealed class ItemInterface : IDisposable
             closedBackpack = new HiddenGraphics(playerGridRoot.gameObject);
             closedBackpack.SetRaycasts(false);
             storage?.Close();
+            overHotbarLock = false;
             pointerCell = null;
             if (shadow) shadow.enabled = false;
             body.gameObject.SetActive(false);
