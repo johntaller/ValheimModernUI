@@ -17,6 +17,8 @@ internal sealed class WorldInteractionHud : IDisposable
     private readonly Artwork art;
     private readonly RectTransform root;
     private readonly ItemTooltip tooltip;
+    private readonly InteractionCard card;
+    private readonly CookingDials dials;
     private readonly List<Image> markers = new();
     private readonly RaycastHit[] blockers = new RaycastHit[24];
     private readonly Dictionary<MonoBehaviour, (Collider Collider, float Reach, float Distance)> targets = new();
@@ -34,10 +36,12 @@ internal sealed class WorldInteractionHud : IDisposable
         this.art = art;
         root = ItemUi.Rect(parent, "WorldInteractions");
         ItemUi.Stretch(root, Vector2.zero, Vector2.zero);
+        dials = new CookingDials(root, art, hud.m_healthText.font);
+        card = new InteractionCard(root, art, hud.m_hoverName);
         tooltip = new ItemTooltip(canvas, art, hud.m_healthText.font);
     }
 
-    internal void Refresh(Player player, bool visible)
+    internal void Refresh(Player player, bool visible, float timerRange)
     {
         if (cameraOwner != GameCamera.instance)
         {
@@ -48,19 +52,37 @@ internal sealed class WorldInteractionHud : IDisposable
         if (root.gameObject.activeSelf != visible) root.gameObject.SetActive(visible);
         if (!visible)
         {
-            SetHovered(null);
+            card.Hide();
+            tooltip.Clear();
+            SetNativeHidden(InventoryGui.IsVisible());
             targets.Clear();
             nextScan = 0;
             return;
         }
 
         Vector3 eye = player.GetEyePoint();
-        var hovered = GetInteraction(player.GetHoverObject());
+        var aimed = player.GetHoverObject();
+        var hovered = GetInteraction(aimed);
         var drop = hovered as ItemDrop;
         bool showTooltip = IsLooseItem(drop);
-        SetHovered(showTooltip ? drop : null);
-        bool showPrompt = hud.m_hoverName && !string.IsNullOrWhiteSpace(hud.m_hoverName.text);
+        bool showPrompt = aimed && hud.m_hoverName && !string.IsNullOrWhiteSpace(hud.m_hoverName.text);
+        SetNativeHidden(showTooltip || showPrompt);
+        if (showTooltip)
+        {
+            card.Hide();
+            ShowDrop(drop);
+        }
+        else
+        {
+            tooltip.Clear();
+            if (showPrompt)
+            {
+                card.Show(aimed, hud.m_hoverName.text, hud.m_crosshair.rectTransform);
+            }
+            else card.Hide();
+        }
 
+        dials.Refresh(camera, eye, timerRange, card.Visible);
         if (Time.unscaledTime >= nextScan)
         {
             nextScan = Time.unscaledTime + ScanInterval;
@@ -179,19 +201,22 @@ internal sealed class WorldInteractionHud : IDisposable
         return marker;
     }
 
-    private void SetHovered(ItemDrop drop)
+    private void ShowDrop(ItemDrop drop)
     {
-        if (drop)
+        Camera uiCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        var reticle = hud.m_crosshair.rectTransform;
+        Vector2 screen = RectTransformUtility.WorldToScreenPoint(uiCamera, reticle.TransformPoint(reticle.rect.center));
+        string hint = Localization.instance.Localize("<color=#F0D59B>[$KEY_Use]</color>  $inventory_pickup");
+        tooltip.RefreshWorld(drop.m_itemData, screen, hint);
+    }
+
+    private void SetNativeHidden(bool hidden)
+    {
+        if (hidden)
         {
-            Camera uiCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-            var reticle = hud.m_crosshair.rectTransform;
-            Vector2 screen = RectTransformUtility.WorldToScreenPoint(uiCamera, reticle.TransformPoint(reticle.rect.center));
-            string hint = Localization.instance.Localize("<color=#F0D59B>[$KEY_Use]</color>  $inventory_pickup");
-            tooltip.RefreshWorld(drop.m_itemData, screen, hint);
             if (vanillaHover == null && hud.m_hoverName) vanillaHover = new HiddenGraphics(hud.m_hoverName.gameObject);
             return;
         }
-        tooltip.RefreshWorld(null, Vector2.zero, "");
         vanillaHover?.Restore();
         vanillaHover = null;
     }

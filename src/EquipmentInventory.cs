@@ -384,6 +384,27 @@ internal static class EquipmentInventory
         graveSource = container && container.GetComponent<TombStone>() ? container.GetInventory() : null;
     }
 
+    // A remote pickup can race the old owner's tombstone updates. As with opening
+    // a container, let the approved recipient own the grave while emptying it.
+    [HarmonyPatch(typeof(Container), "RPC_RequestTakeAll")]
+    private static class TransferGrave
+    {
+        private static void Prefix(float ___m_lastTakeAllTime, out float __state) =>
+            __state = ___m_lastTakeAllTime;
+
+        private static void Postfix(Container __instance, long __0, ZNetView ___m_nview,
+            float ___m_lastTakeAllTime, float __state)
+        {
+            // Valheim advances this timestamp only after all access and cooldown checks pass.
+            if (!enabledInWorld || ___m_lastTakeAllTime == __state || !___m_nview ||
+                !___m_nview.IsValid() || !___m_nview.IsOwner() || !__instance.GetComponent<TombStone>()) return;
+            var data = ___m_nview.GetZDO();
+            if (data.GetOwner() == __0) return;
+            data.SetOwner(__0);
+            ZDOMan.instance.ForceSendZDO(__0, data.m_uid);
+        }
+    }
+
     [HarmonyPatch(typeof(Container), "RPC_TakeAllResponse")]
     private static class TakeAllResponse
     {

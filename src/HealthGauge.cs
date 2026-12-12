@@ -29,6 +29,7 @@ internal sealed class HealthGauge : MaskableGraphic
     protected override void Awake()
     {
         base.Awake();
+        if (GetComponent<MobHealth>()) return;
         // Slow swirls of darker and lighter blood drift inside the fill, so it never reads as a
         // flat slab of red.
         var layer = ItemUi.Rect(transform, "BloodSwirl");

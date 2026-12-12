@@ -11,7 +11,9 @@ var tests = new (string Name, Action Run)[]
     (nameof(MultipleCraftsCanUseDifferentQualities), MultipleCraftsCanUseDifferentQualities),
     (nameof(IndependentChoicesDoNotExhaustBudget), IndependentChoicesDoNotExhaustBudget),
     (nameof(LargeTotalsStayAccurate), LargeTotalsStayAccurate),
-    (nameof(UnavailableRecipeIsNotMaterialReady), UnavailableRecipeIsNotMaterialReady)
+    (nameof(UnavailableRecipeIsNotMaterialReady), UnavailableRecipeIsNotMaterialReady),
+    (nameof(PooledBuildingStockLeavesSingleQualityForCraft), PooledBuildingStockLeavesSingleQualityForCraft),
+    (nameof(QuantityChangesBuildingMaterials), QuantityChangesBuildingMaterials)
 };
 foreach (var (name, run) in tests)
 {
@@ -102,6 +104,31 @@ static void UnavailableRecipeIsNotMaterialReady()
     Check(!plan.Ready && !plan.Recipes[0].Ready, "an unresolved saved recipe must not appear complete");
 }
 
+
+static void PooledBuildingStockLeavesSingleQualityForCraft()
+{
+    var plan = RecipePinPlan.Calculate(new[]
+    {
+        new RecipePinCost(false, new[] { new PinIngredient("wood", 4, 2, anyQuality: true) }),
+        new RecipePinCost(true, new[] { new PinIngredient("wood", 3, 2), new PinIngredient("stone", 1) })
+    }, (name, quality) => name == "stone" ? 1 : quality == 1 ? 3 : 2);
+    Check(plan.Ready, "one alternative must preserve the building's pooled materials");
+    CheckMaterial(plan.Recipes[0].Materials.Single(), "wood", 5, 4);
+    CheckMaterial(plan.Total.Single(x => x.Name == "wood"), "wood", 5, 4);
+    CheckMaterial(plan.Total.Single(x => x.Name == "stone"), "stone", 1, 1);
+}
+
+static void QuantityChangesBuildingMaterials()
+{
+    var plan = RecipePinPlan.Calculate(new[]
+    {
+        new RecipePinCost(false, new[] { new PinIngredient("wood", 3 * 2, 2, anyQuality: true) }),
+        new RecipePinCost(false, new[] { new PinIngredient("wood", 2, 2) })
+    }, (_, _) => 3);
+    Check(plan.Recipes.All(x => x.Ready), "each pin can use the same stock independently");
+    Check(!plan.Ready, "the plan cannot count the same wood for both");
+    CheckMaterial(plan.Total.Single(), "wood", 6, 8);
+}
 
 static void CheckMaterial(PinMaterial actual, string name, int have, int need) =>
     Check(actual.Name == name && actual.Have == have && actual.Need == need,

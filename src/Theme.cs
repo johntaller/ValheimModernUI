@@ -12,12 +12,12 @@ namespace ValheimNewUI;
 internal sealed class Theme
 {
     internal readonly bool Enabled;
-    internal readonly float Padding, CompassHighlightDistance, CompassMarkerDistance, PlayerDetectionDistance;
+    internal readonly float Padding, CompassHighlightDistance, CompassMarkerDistance, PlayerDetectionDistance, CookingTimerDistance;
     internal readonly float LowHealthAlarm, LowHealthVolume;
     internal readonly Color Frame, Background, Health, Stamina, Text;
 
     internal Theme(bool enabled, float padding, float compassHighlightDistance, float compassMarkerDistance,
-        float playerDetectionDistance, float lowHealthAlarm, float lowHealthVolume,
+        float playerDetectionDistance, float cookingTimerDistance, float lowHealthAlarm, float lowHealthVolume,
         Color frame, Color background, Color health, Color stamina, Color text)
     {
         Enabled = enabled;
@@ -25,6 +25,7 @@ internal sealed class Theme
         CompassHighlightDistance = compassHighlightDistance;
         CompassMarkerDistance = compassMarkerDistance;
         PlayerDetectionDistance = playerDetectionDistance;
+        CookingTimerDistance = cookingTimerDistance;
         LowHealthAlarm = lowHealthAlarm;
         LowHealthVolume = lowHealthVolume;
         Frame = frame;
@@ -39,7 +40,7 @@ internal sealed class ThemeConfig
 {
     internal const string Section = "Theme";
     private readonly ConfigEntry<bool> enabled;
-    private readonly ConfigEntry<float> padding, compassHighlightDistance, compassMarkerDistance, playerDetectionDistance;
+    private readonly ConfigEntry<float> padding, compassHighlightDistance, compassMarkerDistance, playerDetectionDistance, cookingTimerDistance;
     private readonly ConfigEntry<float> lowHealthAlarm, lowHealthVolume;
     private readonly ConfigEntry<string> frame, background, health, stamina, text;
     private readonly string migratedLegacyContent;
@@ -90,6 +91,8 @@ internal sealed class ThemeConfig
             "Maximum distance for showing compass markers.");
         playerDetectionDistance = BindNumber("PlayerDetectionDistance", 500f, float.MaxValue,
             "Maximum distance for detecting nearby players.");
+        cookingTimerDistance = BindNumber("CookingTimerDistance", 20f, 100f,
+            "Cooking and furnace dial visibility in metres. Set to 0 to hide the dials.");
         lowHealthAlarm = BindNumber("LowHealthAlarm", 0.25f, 1f, "Health fraction below which the alarm plays.");
         lowHealthVolume = BindNumber("LowHealthVolume", 1f, 1f, "Low-health alarm volume.");
         frame = BindTint("Frame", "#99856D", "Frame color.");
@@ -132,7 +135,7 @@ internal sealed class ThemeConfig
         }
 
         return new Theme(Value(enabled), Number(padding), Number(compassHighlightDistance), Number(compassMarkerDistance),
-            Number(playerDetectionDistance), Number(lowHealthAlarm), Number(lowHealthVolume),
+            Number(playerDetectionDistance), Number(cookingTimerDistance), Number(lowHealthAlarm), Number(lowHealthVolume),
             Tint(frame), Tint(background), Tint(health), Tint(stamina), Tint(text));
     }
 

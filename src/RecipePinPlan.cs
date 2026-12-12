@@ -9,8 +9,9 @@ internal readonly struct PinIngredient
     internal readonly string Name;
     internal readonly long Amount;
     internal readonly int MaxQuality;
-    internal PinIngredient(string name, long amount, int maxQuality = 1) =>
-        (Name, Amount, MaxQuality) = (name, amount, maxQuality);
+    internal readonly bool AnyQuality;
+    internal PinIngredient(string name, long amount, int maxQuality = 1, bool anyQuality = false) =>
+        (Name, Amount, MaxQuality, AnyQuality) = (name, amount, maxQuality, anyQuality);
 }
 
 internal sealed class RecipePinCost
@@ -72,7 +73,7 @@ internal sealed class RecipePinPlan
             }
             var ingredients = cost.AnyIngredient ? cost.Ingredients : cost.Ingredients
                 .GroupBy(x => x.Name, StringComparer.Ordinal)
-                .Select(group => new PinIngredient(group.Key, group.Sum(x => x.Amount), group.Min(x => x.MaxQuality))).ToArray();
+                .Select(group => new PinIngredient(group.Key, group.Sum(x => x.Amount), group.Min(x => x.MaxQuality), group.All(x => x.AnyQuality))).ToArray();
             var materials = new PinMaterial[ingredients.Length];
             var alternatives = cost.AnyIngredient ? new List<Allocation>() : null;
             for (int j = 0; j < ingredients.Length; j++)
@@ -80,9 +81,11 @@ internal sealed class RecipePinPlan
                 var ingredient = ingredients[j];
                 var supply = supplies[ingredient.Name];
                 long most = 0;
-                for (int q = 0; q < ingredient.MaxQuality; q++) most = Math.Max(most, supply.Have[q]);
+                for (int q = 0; q < ingredient.MaxQuality; q++)
+                    most = ingredient.AnyQuality ? most + supply.Have[q] : Math.Max(most, supply.Have[q]);
                 materials[j] = new PinMaterial(ingredient.Name, most, ingredient.Amount);
                 if (cost.AnyIngredient) AddQualities(alternatives, ingredient, supply);
+                else if (ingredient.AnyQuality) new Allocation(supply, -1, ingredient.Amount).Add();
                 else if (ingredient.MaxQuality == 1) new Allocation(supply, 0, ingredient.Amount).Add();
                 else
                 {
@@ -113,7 +116,7 @@ internal sealed class RecipePinPlan
             return true;
         });
         Allocate(choices);
-        var total = supplies.Values.Where(supply => supply.Need.Any(n => n > 0)).Select(supply => supply.Summary()).ToArray();
+        var total = supplies.Values.Where(supply => supply.PooledNeed > 0 || supply.Need.Any(n => n > 0)).Select(supply => supply.Summary()).ToArray();
         return new RecipePinPlan(recipes, total, recipes.All(x => x.Ready) && total.All(x => x.Ready));
     }
 
@@ -168,6 +171,7 @@ internal sealed class RecipePinPlan
         internal readonly string Name;
         internal int MaxQuality;
         internal long[] Have, Need;
+        internal long PooledNeed;
         internal Supply(string name) => Name = name;
         internal void Read(Func<string, int, int> count)
         {
@@ -175,15 +179,23 @@ internal sealed class RecipePinPlan
             Need = new long[MaxQuality];
             for (int i = 0; i < Have.Length; i++) Have[i] = count(Name, i + 1);
         }
+        internal long Deficit()
+        {
+            long surplus = 0, shortage = 0;
+            for (long i = 0; i < Need.Length; i++)
+            {
+                long remaining = Have[i] - Need[i];
+                if (remaining > 0) surplus += remaining;
+                else shortage -= remaining;
+            }
+            return shortage + Math.Max(0, PooledNeed - surplus);
+        }
+
         internal PinMaterial Summary()
         {
-            long requested = 0, used = 0;
-            for (int i = 0; i < Need.Length; i++)
-            {
-                requested += Need[i];
-                used += Math.Min(Have[i], Need[i]);
-            }
-            return new PinMaterial(Name, used < requested ? used : Have.Sum(), requested);
+            long requested = PooledNeed + Need.Sum();
+            long missing = Deficit();
+            return new PinMaterial(Name, missing == 0 ? Have.Sum() : requested - missing, requested);
         }
     }
 
@@ -194,13 +206,28 @@ internal sealed class RecipePinPlan
         private readonly long amount;
         internal Allocation(Supply supply, int index, long amount) =>
             (Supply, this.index, this.amount) = (supply, index, amount);
-        internal long Shortage => amount - Math.Min(amount, Math.Max(0, Supply.Have[index] - Supply.Need[index]));
+        internal long Shortage
+        {
+            get
+            {
+                long shortage = Add();
+                Remove();
+                return shortage;
+            }
+        }
+
         internal long Add()
         {
-            long shortage = Shortage;
-            Supply.Need[index] += amount;
-            return shortage;
+            long previous = Supply.Deficit();
+            if (index < 0) Supply.PooledNeed += amount;
+            else Supply.Need[index] += amount;
+            return Supply.Deficit() - previous;
         }
-        internal void Remove() => Supply.Need[index] -= amount;
+
+        internal void Remove()
+        {
+            if (index < 0) Supply.PooledNeed -= amount;
+            else Supply.Need[index] -= amount;
+        }
     }
 }

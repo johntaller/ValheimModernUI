@@ -196,6 +196,9 @@ internal sealed class PlayerCardSync : IDisposable
         && !player.IsSleeping() && !player.InAttack() && !player.InDodge() && !player.IsStaggering()
         && !player.InEmote() && !player.IsAttached() && !player.InPlaceMode() && player.IsOnGround();
 
+    // Keep the raw skill sum on the wire for compatibility with existing peers.
+    internal static int CharacterLevel(float skillSum) => Mathf.FloorToInt(skillSum / 10f);
+
     internal static void ReadSkills(Player player, out Skills.SkillType best, out float bestLevel, out int total)
     {
         best = Skills.SkillType.None;
@@ -208,7 +211,7 @@ internal sealed class PlayerCardSync : IDisposable
             best = entry.m_info.m_skill;
             bestLevel = entry.m_level;
         }
-        total = Mathf.FloorToInt(sum + 0.0001f);
+        total = Mathf.FloorToInt(sum);
     }
 
     // Use the same visibility rules as the game's HUD, including the dedicated rest slots.

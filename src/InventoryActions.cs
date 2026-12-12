@@ -18,6 +18,7 @@ internal sealed class InventoryActions : IDisposable
     private readonly TextMeshProUGUI title;
     private readonly TextMeshProUGUI hint;
     private ItemDrop.ItemData selected;
+    private float nextHint;
 
     internal InventoryActions(InventoryGui gui, Canvas canvas, Transform parent, Artwork art, TMP_FontAsset font)
     {
@@ -45,8 +46,12 @@ internal sealed class InventoryActions : IDisposable
             () => Drop(all: false), out _);
         var all = MenuStyle.Button(menu, art, font, MenuStyle.Translate("Drop all stacks", "Выбросить все стаки"),
             () => Drop(all: true), out _);
-        ItemUi.TopLeft((RectTransform)one.transform, 8, 32, 216, 30);
-        ItemUi.TopLeft((RectTransform)all.transform, 8, 67, 216, 30);
+        var recipes = MenuStyle.Button(menu, art, font,
+            MenuStyle.Translate("Recipes using this", "Крафты с этим ресурсом"), ShowRecipes, out _);
+        recipes.name = "RecipesUsingResource";
+        ItemUi.TopLeft((RectTransform)recipes.transform, 8, 32, 216, 34);
+        ItemUi.TopLeft((RectTransform)one.transform, 8, 72, 216, 30);
+        ItemUi.TopLeft((RectTransform)all.transform, 8, 107, 216, 30);
         Close();
         current = this;
     }
@@ -61,13 +66,21 @@ internal sealed class InventoryActions : IDisposable
     internal void Refresh(bool open)
     {
         hint.enabled = open;
+        if (open && Time.unscaledTime >= nextHint)
+        {
+            nextHint = Time.unscaledTime + 0.5f;
+            string key = Localization.instance.GetBoundKeyString(InventorySlotLocks.Binding, true);
+            hint.text = string.IsNullOrWhiteSpace(key) ? MenuStyle.Translate("Right-click a resource for actions", "ПКМ по ресурсу — действия")
+                : MenuStyle.Translate($"Right-click: resource actions  ·  {key}: lock slot", $"ПКМ: действия с ресурсом  ·  {key}: замок слота");
+        }
         if (!open || Menu.IsVisible() || Console.IsVisible() || gui.m_splitDialog.IsActive ||
             !Player.m_localPlayer || selected != null && !Player.m_localPlayer.GetInventory().ContainsItem(selected))
             Close();
     }
 
-    private static bool Prefix(InventoryGui __instance, InventoryGrid grid, ItemDrop.ItemData item, GameObject ___m_dragGo)
+    private static bool Prefix(InventoryGui __instance, InventoryGrid grid, ItemDrop.ItemData item, Vector2i pos, GameObject ___m_dragGo)
     {
+        if (current != null && !current.IsOpen && InventorySlotLocks.TryToggle(__instance, grid, pos)) return false;
         if (current == null || current.gui != __instance || !InventoryGui.IsVisible() || ___m_dragGo ||
             ZInput.IsExclusiveGamepadActive() || ZInput.IsTouchActive() ||
             grid != __instance.m_playerGrid || item?.m_shared.m_itemType != ItemDrop.ItemData.ItemType.Material ||
@@ -88,7 +101,16 @@ internal sealed class InventoryActions : IDisposable
         RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, ZInput.pointerPosition, camera, out var point);
         var position = point - new Vector2(rect.xMin, rect.yMax);
         ItemUi.TopLeft(menu, Mathf.Clamp(position.x + 5, 4, Mathf.Max(4, rect.width - 236)),
-            Mathf.Clamp(-position.y + 5, 4, Mathf.Max(4, rect.height - 111)), 232, 106);
+            Mathf.Clamp(-position.y + 5, 4, Mathf.Max(4, rect.height - 150)), 232, 145);
+    }
+
+    private void ShowRecipes()
+    {
+        var item = selected;
+        Close();
+        var player = Player.m_localPlayer;
+        if (!player || player.IsDead() || item == null || !player.GetInventory().ContainsItem(item)) return;
+        CraftingMenu.ShowRecipesUsing(gui, item);
     }
 
     private void Drop(bool all)
