@@ -248,9 +248,9 @@ internal sealed class NotificationHud : IDisposable
             icon.preserveAspect = true;
             title = ItemUi.Text(rect, "Title", font, pickup ? 14 : 16, ItemUi.Ink);
             title.fontStyle = FontStyles.Bold;
-            title.overflowMode = TextOverflowModes.Ellipsis;
+            title.overflowMode = HudStyle.ClippedText(title);
             subtitle = ItemUi.Text(rect, "Subtitle", font, 14, ItemUi.Muted);
-            subtitle.overflowMode = TextOverflowModes.Ellipsis;
+            subtitle.overflowMode = HudStyle.ClippedText(subtitle);
             if (pickup)
             {
                 plus = ItemUi.Text(rect, "Plus", font, 20, ItemUi.Accent);

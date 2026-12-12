@@ -882,7 +882,7 @@ internal sealed class SettingsPageView
         text.color = color;
         text.alignment = alignment;
         text.textWrappingMode = TextWrappingModes.Normal;
-        text.overflowMode = TextOverflowModes.Ellipsis;
+        text.overflowMode = HudStyle.ClippedText(text);
         text.enableAutoSizing = true;
         text.fontSizeMax = size;
         text.fontSizeMin = minimum;

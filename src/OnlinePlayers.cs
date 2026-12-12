@@ -259,7 +259,7 @@ internal sealed class OnlinePlayers : IDisposable
             var display = HudStyle.DisplayFont(font);
             name = MenuStyle.Label(row, "Name", display, "", 17, ItemUi.Ink);
             name.richText = false;
-            name.overflowMode = TextOverflowModes.Ellipsis;
+            name.overflowMode = HudStyle.ClippedText(name);
             ItemUi.TopLeft(name.rectTransform, 58, 1, 122, 21);
             distance = MenuStyle.Label(row, "Distance", font, "", 12, ItemUi.Muted, TextAlignmentOptions.Right);
             ItemUi.TopLeft(distance.rectTransform, RowWidth - 58, 3, 56, 17);
