@@ -535,7 +535,7 @@ internal sealed class ItemInterface : IDisposable
             {
                 float scale = FitBackpack(firstBagSlot, lastBagSlot, firstQuickSlot, pitch, pinSpace, storageFirst, storageLast);
                 AlignBag(firstBagSlot, lastBagSlot, firstQuickSlot, pitch, equipmentRow >= 0);
-                recipePins.AlignBelow(body);
+                pinSpace = recipePins.AlignBelow(body);
                 if (storageFirst && storageLast) storage.Fit(scale, body, pinSpace);
                 else storage?.Close();
                 if (equipmentRow >= 0) equipment.Refresh(player, equipmentRow);

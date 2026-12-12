@@ -115,12 +115,22 @@ internal sealed class RecipePinsView : IDisposable
         return parent.TransformVector(Vector3.up * (height + Padding)).y;
     }
 
-    internal void AlignBelow(RectTransform below)
+    internal float AlignBelow(RectTransform below)
     {
-        if (!root.gameObject.activeSelf) return;
+        if (!root.gameObject.activeSelf) return 0;
         var parent = (RectTransform)root.parent;
         var bottom = parent.InverseTransformPoint(below.TransformPoint(new Vector2(0, below.rect.yMin)));
-        root.anchoredPosition = new Vector2(root.anchoredPosition.x, bottom.y - parent.rect.yMax - Padding);
+        float x = root.anchoredPosition.x;
+        if (interactive)
+        {
+            // Fit the whole row, including controls, to the scaled backpack frame.
+            var left = parent.InverseTransformPoint(below.TransformPoint(new Vector2(below.rect.xMin, 0)));
+            var right = parent.InverseTransformPoint(below.TransformPoint(new Vector2(below.rect.xMax, 0)));
+            x = left.x - parent.rect.xMin;
+            root.localScale = Vector3.one * ((right.x - left.x) / width);
+        }
+        root.anchoredPosition = new Vector2(x, bottom.y - parent.rect.yMax - Padding);
+        return parent.TransformVector(Vector3.up * (root.rect.height * root.localScale.y + Padding)).y;
     }
 
     private int PageCount => Mathf.Max(1, (lines.Count + visibleRows.Length - 1) / visibleRows.Length);

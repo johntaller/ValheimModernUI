@@ -14,6 +14,8 @@ internal static class CombatFonts
     private static readonly System.Reflection.FieldInfo Number = AccessTools.Field(
         AccessTools.Inner(typeof(DamageText), "WorldTextInstance"), "m_textField");
 
+    private const float NameScale = 0.9f * 1.15f;
+
     // ShowHud is called repeatedly for the same character. Resize only on creation.
     [HarmonyPrefix, HarmonyPatch(typeof(EnemyHud), "ShowHud")]
     private static void BeforeShowName(Character __0, IDictionary ___m_huds, out bool __state) =>
@@ -25,8 +27,8 @@ internal static class CombatFonts
         if (!__state || ___m_huds[__0] is not { } entry) return;
         if (Name?.GetValue(entry) is not TMP_Text label || !label) return;
         Apply(label);
-        label.fontSize *= 0.9f;
-        if (label.enableAutoSizing) label.fontSizeMax *= 0.9f;
+        label.fontSize *= NameScale;
+        if (label.enableAutoSizing) label.fontSizeMax *= NameScale;
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(DamageText), "AddInworldText")]

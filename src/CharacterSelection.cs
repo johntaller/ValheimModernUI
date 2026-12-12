@@ -277,7 +277,7 @@ internal sealed partial class SelectionMenus
         {
             characterStorage.text = Local(FileHelpers.GetSourceString(profile.m_fileSource));
             if (preview && preview.GetSkills() is { } skills)
-                characterLevel.text = string.Format(Translate("{0:0} LVL", "{0:0} УР."), skills.GetTotalSkill());
+                characterLevel.text = string.Format(Translate("{0:0} LVL", "{0:0} УР."), PlayerCardSync.CharacterLevel(skills.GetTotalSkill()));
             else characterLevel.text = "";
         }
         if (characterInventory) characterInventory.interactable = preview;

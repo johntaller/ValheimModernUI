@@ -54,7 +54,7 @@ internal sealed class WorldInteractionHud : IDisposable
         {
             card.Hide();
             tooltip.Clear();
-            SetNativeHidden(false);
+            SetNativeHidden(InventoryGui.IsVisible());
             targets.Clear();
             nextScan = 0;
             return;
