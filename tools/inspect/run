@@ -1,0 +1,12 @@
+#!/bin/zsh
+set -eu
+game="${VALHEIM_GAME_DIR:-$HOME/Library/Application Support/Steam/steamapps/common/Valheim}"
+dir="${0:A:h}"
+if (( $# == 0 )); then
+  print -u2 "Usage: $0 <assembly> [Type:Method ...]"
+  exit 2
+fi
+assembly="$1"
+shift
+dotnet build "$dir/Inspect.csproj" --nologo -v quiet -p:Cecil="$game/BepInEx/core/Mono.Cecil.dll" >&2
+exec dotnet "$dir/bin/Debug/net10.0/Inspect.dll" "$game/valheim.app/Contents/Resources/Data/Managed/$assembly.dll" "$@"

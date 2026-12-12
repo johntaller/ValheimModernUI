@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <LangVersion>10</LangVersion>
+    <AssemblyName>ValheimNewUI.Probe</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(ManagedDir)/mscorlib.dll;$(ManagedDir)/netstandard.dll;$(ManagedDir)/System.dll;$(ManagedDir)/System.Core.dll;$(CoreDir)/0Harmony.dll;$(CoreDir)/BepInEx.dll;$(ManagedDir)/UnityEngine.CoreModule.dll;$(ManagedDir)/UnityEngine.dll;$(ManagedDir)/UnityEngine.UI.dll;$(ManagedDir)/UnityEngine.ScreenCaptureModule.dll;$(ManagedDir)/UnityEngine.AudioModule.dll;$(ManagedDir)/UnityEngine.UIModule.dll;$(ManagedDir)/Unity.TextMeshPro.dll;$(ManagedDir)/Unity.InputSystem.dll;$(ManagedDir)/assembly_valheim.dll;$(ManagedDir)/assembly_utils.dll;$(ManagedDir)/assembly_guiutils.dll;$(ManagedDir)/Splatform.dll" Private="false" />
+  </ItemGroup>
+</Project>
