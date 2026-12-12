@@ -92,7 +92,7 @@ internal sealed class ThemeConfig
         playerDetectionDistance = BindNumber("PlayerDetectionDistance", 500f, float.MaxValue,
             "Maximum distance for detecting nearby players.");
         cookingTimerDistance = BindNumber("CookingTimerDistance", 20f, 100f,
-            "Cooking dial visibility in metres. Set to 0 to hide the dials.");
+            "Cooking and furnace dial visibility in metres. Set to 0 to hide the dials.");
         lowHealthAlarm = BindNumber("LowHealthAlarm", 0.25f, 1f, "Health fraction below which the alarm plays.");
         lowHealthVolume = BindNumber("LowHealthVolume", 1f, 1f, "Low-health alarm volume.");
         frame = BindTint("Frame", "#99856D", "Frame color.");

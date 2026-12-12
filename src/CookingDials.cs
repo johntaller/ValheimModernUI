@@ -32,11 +32,16 @@ internal sealed class CookingDials
             int count = 0;
             foreach (var piece in pieces)
             {
-                if (!piece || !piece.TryGetComponent<CookingStation>(out var station) || !station.isActiveAndEnabled) continue;
-                var meal = InteractionProgress.Cooking(station, true);
+                if (!piece) continue;
+                InteractionProgress meal;
+                if (piece.TryGetComponent<CookingStation>(out var station) && station.isActiveAndEnabled)
+                    meal = InteractionProgress.Cooking(station, true);
+                else if (piece.TryGetComponent<Smelter>(out var furnace) && furnace.isActiveAndEnabled)
+                    meal = InteractionProgress.Smelting(furnace);
+                else continue;
                 if (meal.Text == null) continue;
                 if (count == pool.Count) pool.Add(new Dial(root, art, font));
-                pool[count++].Bind(station, meal);
+                pool[count++].Bind(piece, meal);
             }
             for (int i = count; i < pool.Count; i++) pool[i].Hide();
         }
@@ -48,7 +53,8 @@ internal sealed class CookingDials
         private readonly RectTransform rect;
         private readonly ProgressRing ring;
         private readonly TextMeshProUGUI time;
-        private CookingStation station;
+        private Piece station;
+        private float height;
 
         internal Dial(RectTransform root, Artwork art, TMP_FontAsset font)
         {
@@ -69,9 +75,24 @@ internal sealed class CookingDials
             ItemUi.Stretch(time.rectTransform, new Vector2(7, 7), new Vector2(-7, -7));
         }
 
-        internal void Bind(CookingStation source, InteractionProgress meal)
+        internal void Bind(Piece source, InteractionProgress meal)
         {
-            station = source;
+            if (source != station)
+            {
+                station = source;
+                height = 0.8f;
+                if (source.TryGetComponent<CookingStation>(out var stove))
+                {
+                    foreach (var slot in stove.m_slots)
+                        if (slot) height = Mathf.Max(height, slot.position.y - source.transform.position.y);
+                }
+                else
+                {
+                    foreach (var collider in source.GetComponentsInChildren<Collider>())
+                        if (collider.enabled && !collider.isTrigger)
+                            height = Mathf.Max(height, collider.bounds.max.y - source.transform.position.y);
+                }
+            }
             ring.Set(meal.Fraction);
             time.text = meal.Text;
         }
@@ -86,8 +107,7 @@ internal sealed class CookingDials
         {
             if (!station || !station.isActiveAndEnabled) { Hide(); return; }
             var position = station.transform.position;
-            var top = position.y + 0.8f;
-            foreach (var slot in station.m_slots) if (slot) top = Mathf.Max(top, slot.position.y);
+            var top = position.y + height;
             var point = camera.WorldToViewportPoint(new Vector3(position.x, top + 0.55f, position.z));
             bool show = point.z > 0 && point.x > 0 && point.x < 1 && point.y > 0 && point.y < 1 &&
                 (position - eye).sqrMagnitude <= range * range;

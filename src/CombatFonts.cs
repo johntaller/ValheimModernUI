@@ -26,6 +26,8 @@ internal static class CombatFonts
     {
         if (!__state || ___m_huds[__0] is not { } entry) return;
         if (Name?.GetValue(entry) is not TMP_Text label || !label) return;
+        if (!__0.IsBoss() && label.transform.parent.Find("Health") is RectTransform health)
+            MobHealth.Attach(health, __0);
         Apply(label);
         label.fontSize *= NameScale;
         if (label.enableAutoSizing) label.fontSizeMax *= NameScale;

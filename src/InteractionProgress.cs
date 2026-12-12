@@ -99,6 +99,21 @@ internal readonly struct InteractionProgress
         return Percent(Translate("Production", "Выработка"), data.GetFloat(ZDOVars.s_product) / Mathf.Max(1, duration));
     }
 
+    // Smelters, blast furnaces and kilns all synchronize progress for the next product.
+    internal static InteractionProgress Smelting(Smelter furnace)
+    {
+        if (furnace.m_secPerProduct <= 0 || !furnace.TryGetComponent<ZNetView>(out var view) || !view.IsValid())
+            return default;
+        var data = view.GetZDO();
+        if (data.GetInt(ZDOVars.s_queued) <= 0) return default;
+        float elapsed = data.GetFloat(ZDOVars.s_bakeTimer);
+        float rate = furnace.m_windmill ? furnace.m_windmill.GetPowerOutput() : 1f;
+        string time = rate > 0 && furnace.IsActive()
+            ? TimeLeft((furnace.m_secPerProduct - elapsed) / rate)
+            : Translate("Paused", "Пауза");
+        return new InteractionProgress(time, elapsed / furnace.m_secPerProduct);
+    }
+
     // One dial per station. Show the first meal due, giving ready food priority.
     internal static InteractionProgress Cooking(CookingStation stove, bool dial = false)
     {
