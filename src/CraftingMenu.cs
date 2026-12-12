@@ -294,7 +294,7 @@ internal sealed class CraftingMenu : IDisposable
 
         switch (selected)
         {
-            case Page.Skills: skills.Open(player); break;
+            case Page.Skills: skills.Open(player, buttons[(int)Page.Skills]); break;
             case Page.Lore: lore.Open(player); break;
             case Page.Trophies: trophies.Open(player); break;
             case Page.Achievements: achievements?.Open(player); break;
@@ -305,7 +305,7 @@ internal sealed class CraftingMenu : IDisposable
     {
         switch (selected)
         {
-            case Page.Skills: skills.Root.gameObject.SetActive(false); break;
+            case Page.Skills: skills.Close(); break;
             case Page.Lore: lore.Root.gameObject.SetActive(false); break;
             case Page.Trophies: trophies.Root.gameObject.SetActive(false); break;
             case Page.Achievements: achievements?.Close(); break;
@@ -342,7 +342,7 @@ internal sealed class CraftingMenu : IDisposable
         identity.text = player.GetPlayerName();
         if (selected == Page.Trophies) trophies.Refresh();
         if (selected == Page.Lore) lore.Refresh();
-        if (selected == Page.Skills) skills.Refresh();
+        if (selected == Page.Skills) skills.Refresh(tabsGroup.interactable);
         if (selected == Page.Achievements) achievements?.Refresh();
         sheet.Refresh(player);
         playersPage.Refresh();
