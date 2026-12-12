@@ -39,7 +39,7 @@ internal sealed class InventoryActions : IDisposable
         title = MenuStyle.Label(menu, "ResourceName", font, "", 15, ItemUi.Accent);
         title.richText = false;
         title.textWrappingMode = TextWrappingModes.NoWrap;
-        title.overflowMode = TextOverflowModes.Ellipsis;
+        title.overflowMode = HudStyle.ClippedText(title);
         ItemUi.TopLeft(title.rectTransform, 12, 5, 209, 23);
         var one = MenuStyle.Button(menu, art, font, MenuStyle.Translate("Drop 1", "Выбросить 1"),
             () => Drop(all: false), out _);

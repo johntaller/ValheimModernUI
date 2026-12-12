@@ -40,7 +40,7 @@ internal sealed class ScreenAnnouncement : IDisposable
         details.richText = false;
         details.alignment = TextAlignmentOptions.Top;
         details.textWrappingMode = TextWrappingModes.Normal;
-        details.overflowMode = TextOverflowModes.Ellipsis;
+        details.overflowMode = HudStyle.ClippedText(details);
     }
 
     internal void Show(NotificationHud.Notice notice, float now)
