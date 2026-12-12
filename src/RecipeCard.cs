@@ -188,7 +188,7 @@ internal sealed class RecipeCard : IDisposable
         text.fontStyle = weight;
         text.alignment = alignment;
         text.textWrappingMode = TextWrappingModes.Normal;
-        text.overflowMode = TextOverflowModes.Ellipsis;
+        text.overflowMode = HudStyle.ClippedText(text);
         style.Claim(text);
     }
 

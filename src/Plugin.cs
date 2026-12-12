@@ -157,7 +157,6 @@ public sealed class Plugin : BaseUnityPlugin
         if (theme.Enabled) skin?.Apply(theme);
         else
         {
-            InventoryTooltipPopup.Restore();
             ReleaseMenus();
             Release();
         }
@@ -191,7 +190,8 @@ public sealed class Plugin : BaseUnityPlugin
         {
             if (skin == null)
             {
-                skin = new InterfaceSkin(hud, artwork, playerCards);
+                skin = InterfaceSkin.TryCreate(hud, artwork, playerCards);
+                if (skin == null) return;
                 owner = hud;
                 NativeMessagePatch.SetEnabled(harmony != null);
                 Logger.LogInfo("HUD attached.");
@@ -265,6 +265,7 @@ public sealed class Plugin : BaseUnityPlugin
     private void Release()
     {
         // The scene may already have destroyed the native HUD objects.
+        InventoryTooltipPopup.Restore();
         var previousSkin = skin;
         skin = null;
         owner = null;
@@ -300,6 +301,7 @@ public sealed class Plugin : BaseUnityPlugin
         Canvas.preWillRenderCanvases -= BeforeCanvasRender;
         if (updateCheck != null) StopCoroutine(updateCheck);
         updateCheck = null;
+        playerCards?.Refresh(false);
         updateNotice?.Dispose();
         ReleaseMenus();
         Release();

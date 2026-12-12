@@ -30,25 +30,37 @@ internal sealed class InterfaceSkin : IDisposable
     private bool pauseWasOpen;
     private float nextPrune;
 
-    internal InterfaceSkin(Hud hud, Artwork art, PlayerCardSync cards)
+    internal static InterfaceSkin TryCreate(Hud hud, Artwork art, PlayerCardSync cards)
+    {
+        // The HUD can exist a few frames before its canvas. Retry on the next render.
+        var canvas = hud.m_healthText ? hud.m_healthText.GetComponentInParent<Canvas>(true) : null;
+        return canvas ? new InterfaceSkin(hud, canvas, art, cards) : null;
+    }
+
+    private InterfaceSkin(Hud hud, Canvas canvas, Artwork art, PlayerCardSync cards)
     {
         this.hud = hud;
         this.art = art;
+        try
+        {
+            worldRoot = ItemUi.Rect(canvas.transform, "NewUI_WorldHud");
+            ItemUi.Stretch(worldRoot, Vector2.zero, Vector2.zero);
+            onlinePlayers = new OnlinePlayers(worldRoot, art, hud.m_healthText.font, cards);
+            var hotbar = hud.m_rootObject.GetComponentInChildren<HotkeyBar>(true);
+            if (hotbar && hotbar.m_elementPrefab && hud.m_healthText)
+                items = new ItemInterface(hud, hotbar, art, hud.m_healthText.font, onlinePlayers);
 
-        var canvas = hud.m_healthText ? hud.m_healthText.GetComponentInParent<Canvas>(true) : null;
-        if (!canvas) return;
-        worldRoot = ItemUi.Rect(canvas.transform, "NewUI_WorldHud");
-        ItemUi.Stretch(worldRoot, Vector2.zero, Vector2.zero);
-        onlinePlayers = new OnlinePlayers(worldRoot, art, hud.m_healthText.font, cards);
-        var hotbar = hud.m_rootObject.GetComponentInChildren<HotkeyBar>(true);
-        if (hotbar && hotbar.m_elementPrefab && hud.m_healthText)
-            items = new ItemInterface(hud, hotbar, art, hud.m_healthText.font, onlinePlayers);
-
-        worldInteractions = new WorldInteractionHud(hud, canvas, worldRoot, art);
-        mapHud = new MapHud(hud, worldRoot, art);
-        combat = new CombatReticle(hud, worldRoot, art);
-        notifications = new NotificationHud(worldRoot, art, hud.m_healthText.font);
-        actionProgress = new ActionProgressHud(hud, worldRoot, art);
+            worldInteractions = new WorldInteractionHud(hud, canvas, worldRoot, art);
+            mapHud = new MapHud(hud, worldRoot, art);
+            combat = new CombatReticle(hud, worldRoot, art);
+            notifications = new NotificationHud(worldRoot, art, hud.m_healthText.font);
+            actionProgress = new ActionProgressHud(hud, worldRoot, art);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     internal void Apply(Theme theme) => vitals?.Apply(theme);
