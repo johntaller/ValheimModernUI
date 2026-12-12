@@ -20,6 +20,7 @@
     <Compile Include="src/*.cs" />
     <EmbeddedResource Include="shaders/*.bundle" LogicalName="ValheimNewUI.%(Filename)%(Extension)" />
     <EmbeddedResource Include="artwork/*.png" LogicalName="ValheimNewUI.artwork.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="artwork/uikit/*.png" LogicalName="ValheimNewUI.artwork.uikit.%(Filename)%(Extension)" />
     <EmbeddedResource Include="sounds/*.wav" LogicalName="ValheimNewUI.sounds.%(Filename)%(Extension)" />
     <Reference Include="$(ManagedDir)/UnityEngine.AssetBundleModule.dll;$(ManagedDir)/UnityEngine.ImageConversionModule.dll;$(ManagedDir)/mscorlib.dll;$(ManagedDir)/netstandard.dll;$(ManagedDir)/System.dll;$(ManagedDir)/System.Core.dll;$(ManagedDir)/Newtonsoft.Json.dll;$(ManagedDir)/UnityEngine.dll;$(ManagedDir)/UnityEngine.CoreModule.dll;$(ManagedDir)/UnityEngine.AnimationModule.dll;$(ManagedDir)/UnityEngine.AudioModule.dll;$(ManagedDir)/UnityEngine.TextRenderingModule.dll;$(ManagedDir)/UnityEngine.UIModule.dll;$(ManagedDir)/UnityEngine.PhysicsModule.dll;$(ManagedDir)/UnityEngine.UI.dll;$(ManagedDir)/Unity.TextMeshPro.dll;$(ManagedDir)/assembly_valheim.dll;$(ManagedDir)/Splatform.dll;$(ManagedDir)/assembly_utils.dll;$(ManagedDir)/assembly_guiutils.dll;$(ManagedDir)/gui_framework.dll;$(CoreDir)/BepInEx.dll">
       <Private>false</Private>
