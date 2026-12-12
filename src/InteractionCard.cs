@@ -17,13 +17,14 @@ internal sealed class InteractionCard
     internal InteractionCard(RectTransform parent, Artwork art, TMP_Text native)
     {
         root = ItemUi.Image(parent, "InteractionCard", art["item-card"]).rectTransform;
-        root.pivot = new Vector2(0.5f, 1);
+        root.pivot = Vector2.up;
+        root.localScale = Vector3.one * 0.5f;
         hint = ItemUi.Text(root, "Hint", HudStyle.BrandFont(native.font), 22, ItemUi.Ink);
         hint.spriteAsset = native.spriteAsset;
-        hint.alignment = TextAlignmentOptions.Center;
+        hint.alignment = TextAlignmentOptions.MidlineLeft;
         hint.textWrappingMode = TextWrappingModes.Normal;
         status = ItemUi.Text(root, "Progress", HudStyle.BrandLight(native.font), 19, ItemUi.Accent);
-        status.alignment = TextAlignmentOptions.Center;
+        status.alignment = TextAlignmentOptions.MidlineLeft;
         track = ItemUi.Image(root, "Track");
         track.color = new Color(1, 1, 1, 0.18f);
         fill = ItemUi.Image(track.transform, "Fill");
@@ -39,12 +40,17 @@ internal sealed class InteractionCard
         if (root.gameObject.activeSelf) root.gameObject.SetActive(false);
     }
 
-    internal void Show(GameObject hovered, string text, RectTransform reticle, bool busy)
+    internal void Show(GameObject hovered, string text, RectTransform reticle)
     {
         var parent = (RectTransform)root.parent;
-        float width = Mathf.Max(1, Mathf.Min(420, parent.rect.width - 24));
+        float width = Mathf.Max(1, Mathf.Min(420, (parent.rect.width - 24) * 2));
         var center = parent.InverseTransformPoint(reticle.TransformPoint(reticle.rect.center));
-        root.localPosition = new Vector2(center.x, center.y - (busy ? 116 : 56));
+        UpdateContent(hovered, text, width);
+        root.localPosition = ItemTooltip.Position(parent.rect, center, root.rect.size * 0.5f);
+    }
+
+    private void UpdateContent(GameObject hovered, string text, float width)
+    {
         if (target == hovered && hint.text == text && Time.unscaledTime < nextRead && width == lastWidth) return;
         nextRead = Time.unscaledTime + 0.2f;
         var progress = InteractionProgress.Read(hovered);
@@ -55,8 +61,8 @@ internal sealed class InteractionCard
         state = progress;
         root.gameObject.SetActive(true);
         hint.text = text;
-        bool timed = progress.Text != null;
-        bool caption = !string.IsNullOrEmpty(progress.Text);
+        bool timed = progress.Text != null && progress.Fraction > 0 && progress.Fraction < 1;
+        bool caption = timed && !string.IsNullOrEmpty(progress.Text);
         status.enabled = caption;
         track.enabled = fill.enabled = timed;
         float inner = Mathf.Min(width - 32, Mathf.Max(timed ? 250 : 160, hint.GetPreferredValues(text).x + 4));

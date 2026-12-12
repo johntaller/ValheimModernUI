@@ -77,8 +77,7 @@ internal sealed class WorldInteractionHud : IDisposable
             tooltip.Clear();
             if (showPrompt)
             {
-                player.GetActionProgress(out _, out float progress);
-                card.Show(aimed, hud.m_hoverName.text, hud.m_crosshair.rectTransform, progress > 0);
+                card.Show(aimed, hud.m_hoverName.text, hud.m_crosshair.rectTransform);
             }
             else card.Hide();
         }

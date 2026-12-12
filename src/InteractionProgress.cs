@@ -33,7 +33,7 @@ internal readonly struct InteractionProgress
     }
 
     private static InteractionProgress Percent(string name, float fraction) =>
-        new($"{name}  {Mathf.FloorToInt(Mathf.Clamp01(fraction) * 100)}%", fraction);
+        fraction < 0.01f ? default : new($"{name}  {Mathf.FloorToInt(Mathf.Clamp01(fraction) * 100)}%", fraction);
 
     internal static InteractionProgress Read(GameObject target)
     {
@@ -41,11 +41,7 @@ internal readonly struct InteractionProgress
         if (!view || !view.IsValid()) return default;
         var data = view.GetZDO();
         if (view.TryGetComponent<CookingStation>(out var stove))
-        {
-            var meal = Cooking(stove);
-            if (meal.Text != null) return meal;
-            return new InteractionProgress(Translate("Empty", "Свободно") + $"  0/{stove.m_slots.Length}", 0);
-        }
+            return Cooking(stove);
         if (view.TryGetComponent<Fireplace>(out var fire) && !fire.m_infiniteFuel && fire.m_maxFuel > 0)
         {
             float fuel = data.GetFloat(ZDOVars.s_fuel);
@@ -54,8 +50,6 @@ internal readonly struct InteractionProgress
         }
         if (view.TryGetComponent<Plant>(out var plant))
             return Percent(Translate("Growth", "Рост"), (float)Age(plant) / Mathf.Max(1, Growth(plant)));
-        if (view.TryGetComponent<Pickable>(out var crop) && crop.m_harvestable && crop.CanBePicked())
-            return new InteractionProgress(Translate("Ready to harvest", "Урожай созрел"), 1);
         if (view.TryGetComponent<Smelter>(out var furnace) && furnace.m_secPerProduct > 0)
         {
             int queued = data.GetInt(ZDOVars.s_queued);
@@ -87,7 +81,7 @@ internal readonly struct InteractionProgress
             if (!animal.IsTamed() && animal.m_tamingTime > 0)
             {
                 int percent = Tameness(animal);
-                return new InteractionProgress(percent > 0 ? "" : Translate("Taming  0%", "Приручение  0%"), percent / 100f);
+                return new InteractionProgress("", percent / 100f);
             }
             if (animal.m_fedDuration > 0 && ZNet.instance)
             {
@@ -113,13 +107,11 @@ internal readonly struct InteractionProgress
         var data = view.GetZDO();
         float remaining = float.MaxValue, duration = 0;
         bool burnt = false;
-        int occupied = 0;
         for (int i = 0; i < stove.m_slots.Length; i++)
         {
             string key = "slot" + i;
             string item = data.GetString(key);
             if (string.IsNullOrEmpty(item)) continue;
-            occupied++;
             int status = data.GetInt("slotstatus" + i);
             if (status == 1) return new InteractionProgress(Translate("Ready", "Готово"), 1);
             if (status == 2) { burnt = true; continue; }
@@ -134,7 +126,7 @@ internal readonly struct InteractionProgress
         if (duration <= 0) return burnt ? new InteractionProgress(Translate("Burnt", "Сгорело"), 1) : default;
         bool running = stove.m_requireFire && HasFire(stove) || stove.m_useFuel && data.GetFloat(ZDOVars.s_fuel) > 0;
         string time = running ? TimeLeft(remaining) : Translate("Paused", "Пауза");
-        string label = dial ? time : Translate("Cooking", "Готовка") + $"  {occupied}/{stove.m_slots.Length}  ·  {time}";
+        string label = dial ? time : Translate("Cooking", "Готовка") + $"  {time}";
         return new InteractionProgress(label, 1 - remaining / duration);
     }
 }

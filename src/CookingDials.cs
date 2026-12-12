@@ -99,11 +99,13 @@ internal sealed class CookingDials
             // Keep the entire dial clear of the reticle and the interaction card.
             if (card)
             {
-                var bounds = card.rect;
-                var origin = (Vector2)card.localPosition;
-                if (Mathf.Abs(screen.x - origin.x) < bounds.width / 2 + 38 &&
-                    screen.y > origin.y - bounds.height - 38 && screen.y < origin.y + 105)
-                    screen.y = origin.y + 105;
+                Vector2 min = rect.parent.InverseTransformPoint(card.TransformPoint(card.rect.min));
+                Vector2 max = rect.parent.InverseTransformPoint(card.TransformPoint(card.rect.max));
+                if (screen.x > min.x - 38 && screen.x < max.x + 38 &&
+                    screen.y > min.y - 38 && screen.y < max.y + 38)
+                    screen.y = max.y + 38;
+                if (Mathf.Abs(screen.x - area.center.x) < 52 && Mathf.Abs(screen.y - area.center.y) < 52)
+                    screen.y = area.center.y + 52;
             }
             rect.localPosition = screen;
         }

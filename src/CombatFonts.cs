@@ -13,11 +13,20 @@ internal static class CombatFonts
     private static readonly System.Reflection.FieldInfo Number = AccessTools.Field(
         AccessTools.Inner(typeof(DamageText), "WorldTextInstance"), "m_textField");
 
+    // ShowHud is called repeatedly for the same character. Resize only on creation.
+    [HarmonyPrefix, HarmonyPatch(typeof(EnemyHud), "ShowHud")]
+    private static void BeforeShowName(Character __0, IDictionary ___m_huds, out bool __state) =>
+        __state = NativeMessagePatch.Enabled && __0 && __0 is not Player && !___m_huds.Contains(__0);
+
     [HarmonyPostfix, HarmonyPatch(typeof(EnemyHud), "ShowHud")]
-    private static void ShowName(Character __0, IDictionary ___m_huds)
+    private static void ShowName(Character __0, IDictionary ___m_huds, bool __state)
     {
-        if (!NativeMessagePatch.Enabled || !__0 || __0 is Player || ___m_huds[__0] is not { } entry) return;
-        Apply(Name?.GetValue(entry) as TMP_Text);
+        if (!__state || ___m_huds[__0] is not { } entry) return;
+        if (Name?.GetValue(entry) is not TMP_Text label || !label) return;
+        label.font = HudStyle.BrandLight(label.font);
+        label.fontStyle &= ~FontStyles.Bold;
+        label.fontSize *= 0.9f;
+        if (label.enableAutoSizing) label.fontSizeMax *= 0.9f;
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(DamageText), "AddInworldText")]

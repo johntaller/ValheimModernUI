@@ -193,16 +193,21 @@ internal sealed class ItemTooltip
         }
         Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
         RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, camera, out var pointer);
-        float height = card.rect.height;
         if (offset < 0) offset = pickupHint.Length > 0 ? 62 : 18;
+        card.localPosition = Position(bounds, pointer, card.rect.size, offset);
+        if (card.GetSiblingIndex() != canvas.transform.childCount - 1) card.SetAsLastSibling();
+    }
+
+    internal static Vector2 Position(Rect bounds, Vector2 pointer, Vector2 size, float offset = 62)
+    {
+        float width = size.x, height = size.y;
         float x = pointer.x + offset;
         if (x + width > bounds.xMax - 12) x = pointer.x - width - offset;
         float y = pointer.y - 16;
         if (y - height < bounds.yMin + 12) y = pointer.y + height + 18;
         x = Mathf.Clamp(x, bounds.xMin + 12, Mathf.Max(bounds.xMin + 12, bounds.xMax - width - 12));
         y = Mathf.Clamp(y, Mathf.Min(bounds.yMax - 12, bounds.yMin + height + 12), bounds.yMax - 12);
-        card.localPosition = new Vector3(x, y);
-        if (card.GetSiblingIndex() != canvas.transform.childCount - 1) card.SetAsLastSibling();
+        return new Vector2(x, y);
     }
 
     private void Layout(ItemDrop.ItemData item, Sprite sprite, float width, float maxHeight)
