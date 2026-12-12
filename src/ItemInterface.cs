@@ -121,7 +121,7 @@ internal sealed class ItemInterface : IDisposable
         {
             var slot = quickSlots[i];
             var input = open ? panel.GetQuickTarget(i) : null;
-            slot.Refresh(inventory?.GetItemAt(i, 0), player, bindings, input, false);
+            slot.Refresh(inventory?.GetItemAt(i, 0), player, bindings, input);
         }
         if (sides)
         {
@@ -133,8 +133,7 @@ internal sealed class ItemInterface : IDisposable
             }
             for (int i = 0; i < sideSlots.Length; i++)
                 sideSlots[i].Refresh(EquipmentInventory.QuickItem(inventory, i), player, bindings,
-                    open ? panel.GetSideTarget(i) : null,
-                    locks.IsLocked(inventory, new Vector2i(i, EquipmentInventory.QuickRow(inventory))));
+                    open ? panel.GetSideTarget(i) : null);
         }
 
         // Native buttons still handle the HUD gamepad/touch controls. Mirror
@@ -211,7 +210,6 @@ internal sealed class ItemInterface : IDisposable
         private readonly TextMeshProUGUI binding, amount, cheated;
         private readonly ItemQualityBadge quality;
         private readonly bool compact;
-        private readonly SlotLockBadge slotLock;
         private ItemDrop.ItemData lastItem;
         private int lastStack = -1;
 
@@ -264,7 +262,6 @@ internal sealed class ItemInterface : IDisposable
             if (compact) cheated.fontSize = 15;
             quality = new ItemQualityBadge(Rect, art, font, null, icon);
             edge = MakeDurability(Rect);
-            if (compact) slotLock = SlotLockBadge.Create(Rect, 0.8f);
         }
 
         internal void SetVisible(bool value)
@@ -277,9 +274,8 @@ internal sealed class ItemInterface : IDisposable
             if (binding.text != key) binding.text = key;
         }
 
-        internal void Refresh(ItemDrop.ItemData item, Player player, bool bindings, InventoryElement target, bool isLocked)
+        internal void Refresh(ItemDrop.ItemData item, Player player, bool bindings, InventoryElement target)
         {
-            if (slotLock) slotLock.Show(isLocked);
             binding.enabled = bindings;
             icon.enabled = item != null;
             if (item != lastItem)
@@ -669,7 +665,7 @@ internal sealed class ItemInterface : IDisposable
                 if (!cells.TryGetValue(element, out var slot))
                 {
                     slot = new BagSlot(element, grid, art, font, quick || side ? rowHost : null,
-                        equipped ? equipment : null, playerGrid && !equipped);
+                        equipped ? equipment : null, playerGrid && !equipped && !quick && !side);
                     cells.Add(element, slot);
                     if (quick) row[position.x] = slot;
                     if (equipped) gear[position.x] = slot;
