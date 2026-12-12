@@ -50,7 +50,7 @@ internal sealed class SkillsPage
         var skills = player.GetSkills();
         learned.Clear();
         foreach (var skill in skills.GetSkillList()) learned[skill.m_info.m_skill] = skill;
-        var definitions = new List<Skills.SkillDef>(skills.m_skills);
+        var definitions = skills.m_skills.FindAll(definition => Level(definition) >= 1);
         var names = new Dictionary<Skills.SkillType, string>(definitions.Count);
         foreach (var definition in definitions)
             names[definition.m_skill] = JournalUi.Local("$skill_" + definition.m_skill.ToString().ToLowerInvariant());
@@ -62,7 +62,7 @@ internal sealed class SkillsPage
         string total = skills.GetTotalSkill().ToString("0");
         if (skills.m_useSkillCap) total += $" / {skills.GetTotalSkillCap():0}";
         summary.text = MenuStyle.Translate("Total skill levels  ", "Сумма уровней  ") + total;
-        empty.text = MenuStyle.Translate("No skills available", "Навыки недоступны");
+        empty.text = MenuStyle.Translate("No skills learned yet", "Вы ещё не освоили ни одного навыка");
         count = definitions.Count;
         empty.gameObject.SetActive(count == 0);
         for (int i = 0; i < count; i++)
