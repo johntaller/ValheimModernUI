@@ -1,24 +1,47 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace ValheimNewUI;
 
-internal sealed class SelectionMenus : IDisposable
+internal sealed partial class SelectionMenus : IDisposable
 {
+    private static readonly Color32 Surface = new(24, 35, 36, 250);
+    private static readonly Color32 Inset = new(16, 25, 26, 255);
+    private static readonly Color32 Row = new(36, 50, 49, 255);
+    private static readonly Color32 Selected = new(79, 74, 49, 255);
+    private static readonly Color32 SelectionWash = new(127, 103, 53, 105);
+    private static readonly Color32 Hover = new(57, 72, 67, 255);
+    private static readonly Color32 Focus = new(92, 102, 80, 255);
+    private static readonly Color32 Gold = new(225, 187, 116, 255);
+    private static readonly Color32 OnGold = new(29, 26, 19, 255);
+    private const float WorldStep = 69;
+
     private readonly Artwork art;
     private readonly MenuStyle style;
-    private readonly float worldStep;
-    private readonly HashSet<RectTransform> worldRows = new();
+    private readonly float originalWorldStep;
+    private readonly AccessTools.FieldRef<FejdStartup, List<PlayerProfile>> profiles;
+    private readonly AccessTools.FieldRef<FejdStartup, int> profileIndex;
+    private readonly Action<FejdStartup, bool> updateWorldList;
+    private readonly Dictionary<RectTransform, (MenuStyle Style, GameObject Selected, TMP_Text Name)> worldRows = new();
+    private readonly List<RectTransform> removedWorldRows = new();
     private readonly RectTransform mainMenuBanner;
-    private RectTransform characterCard, worldFrame, worldBody;
+    private CanvasGroup worldView;
+    private RectTransform worldBox;
+    private MenuRect worldPanelOriginal;
     private ScrollRect worldScroll;
-    private Button worldBack;
-    private MenuRect worldBackOriginal;
-    private bool characterReady, worldReady;
-    private float nextScan;
+    private TextMeshProUGUI worldTitle, noWorlds;
+    private bool worldFocused;
+    private MenuRect worldBoxOriginal;
+    private Image worldChrome;
+    private bool worldChromeEnabled, worldChromeRaycast, worldExpanded;
+    private readonly List<CanvasGroup> worldTabs = new();
+    private bool worldTabsBlocked;
+    private float nextDialogScan;
 
     internal FejdStartup Owner { get; }
 
@@ -27,8 +50,11 @@ internal sealed class SelectionMenus : IDisposable
         Owner = owner;
         this.art = art;
         style = new MenuStyle(art);
-        worldStep = owner.m_worldListElementStep;
-        owner.m_worldListElementStep = 41;
+        originalWorldStep = owner.m_worldListElementStep;
+        profiles = AccessTools.FieldRefAccess<FejdStartup, List<PlayerProfile>>("m_profiles");
+        profileIndex = AccessTools.FieldRefAccess<FejdStartup, int>("m_profileIndex");
+        updateWorldList = AccessTools.MethodDelegate<Action<FejdStartup, bool>>(
+            AccessTools.Method(typeof(FejdStartup), "UpdateWorldList"));
 
         var logo = owner.m_mainMenu ? owner.m_mainMenu.transform.Find("Logo/Logo DeepNorth1 .0") : null;
         if (logo is RectTransform logoRect)
@@ -36,7 +62,6 @@ internal sealed class SelectionMenus : IDisposable
             var banner = ItemUi.Image(logoRect, "ModernUI_Banner", art["main-menu-banner"]);
             banner.preserveAspect = true;
             mainMenuBanner = banner.rectTransform;
-            // The Deep North sprite has transparent space below its lettering.
             mainMenuBanner.anchorMin = new Vector2(0.51f, 0.39f);
             mainMenuBanner.anchorMax = new Vector2(0.815f, 0.51f);
             mainMenuBanner.offsetMin = mainMenuBanner.offsetMax = Vector2.zero;
@@ -46,374 +71,479 @@ internal sealed class SelectionMenus : IDisposable
     internal void Refresh()
     {
         if (!Owner) return;
-        bool characters = Owner.m_selectCharacterPanel && Owner.m_selectCharacterPanel.activeInHierarchy;
-        bool worlds = Owner.m_worldListPanel && Owner.m_worldListPanel.activeInHierarchy;
-        if (characters && !characterReady) MakeCharacterCard();
-        if (worlds && !worldReady) MakeWorldScreen();
-        if (worldReady && worldBack)
+        bool characters = Active(Owner.m_selectCharacterPanel);
+        bool worlds = Active(Owner.m_worldListPanel);
+        bool saves = Owner.m_manageSavesMenu && Owner.m_manageSavesMenu.isActiveAndEnabled;
+        if (characters)
         {
-            if (worlds && worldBack.transform.parent != worldFrame) PlaceFooter(worldBack, 0.02f, 0.16f);
-            else if (!worlds && worldBack.transform.parent == worldFrame) worldBackOriginal.Restore();
+            if (!characterControls) BuildCharacters();
+            RefreshCharacters(saves || Active(Owner.m_removeCharacterDialog));
         }
-        if (Time.unscaledTime < nextScan) return;
-        nextScan = Time.unscaledTime + 0.16f;
+        else HideCharacters();
 
-        if (characters) style.Scan(Owner.m_selectCharacterPanel.transform);
-        if (Owner.m_newCharacterPanel && Owner.m_newCharacterPanel.activeInHierarchy)
-            style.Scan(Owner.m_newCharacterPanel.transform);
-        if (Owner.m_createWorldPanel && Owner.m_createWorldPanel.activeInHierarchy)
-            style.Scan(Owner.m_createWorldPanel.transform);
         if (worlds)
         {
-            RefreshWorldRows();
-            style.Scan(Owner.m_startGamePanel.transform);
+            if (!worldView) BuildWorlds();
+            if (worldView)
+            {
+                ExpandWorldBox();
+                bool modal = saves || Active(Owner.m_createWorldPanel) || Active(Owner.m_removeWorldDialog)
+                    || Owner.m_serverOptions && Owner.m_serverOptions.isActiveAndEnabled;
+                RefreshWorlds(modal);
+            }
         }
-    }
-
-    private void MakeCharacterCard()
-    {
-        var panel = (RectTransform)Owner.m_selectCharacterPanel.transform;
-        var font = Owner.m_csName.font;
-        characterCard = ItemUi.Image(panel, "NewUI_CharacterSelection", art["panel"]).rectTransform;
-        CenterBottom(characterCard, 0, 96, 506, 198);
-        characterCard.GetComponent<Image>().raycastTarget = true;
-        characterCard.SetAsFirstSibling();
-        HideLargeChrome(panel, characterCard);
-
-        var characterTitle = MenuStyle.Label(characterCard, "ScreenTitle", font,
-            MenuStyle.Translate("Select character", "Выбор персонажа"), 17, ItemUi.Accent, TextAlignmentOptions.Center);
-        CraftingMenu.Put(characterTitle.rectTransform, 50, 12, 50, 22);
-        var divider = ItemUi.Image(characterCard, "CharacterDivider");
-        divider.color = MenuStyle.Edge;
-        CraftingMenu.Put(divider.rectTransform, 15, 122, 15, 1);
-
-        var name = Owner.m_csName;
-        var rect = Move(name.rectTransform, characterCard);
-        CraftingMenu.Put(rect, 73, 39, 73, 38);
-        StyleTitle(name, 31);
-        var source = Owner.m_csFileSource;
-        if (source)
+        else
         {
-            Move(source.rectTransform, characterCard);
-            CraftingMenu.Put(source.rectTransform, 190, 82, 66, 26);
-            style.Text(source, ItemUi.Muted, 15);
+            worldFocused = false;
+            RestoreWorldBox();
         }
 
-        MoveCharacterButton(Owner.m_csLeftButton, 17, 47, 46, 45);
-        MoveCharacterButton(Owner.m_csRightButton, 443, 47, 46, 45);
-        MoveCharacterButton(Owner.m_csRemoveButton, 17, 140, 111, 46);
-        MoveCharacterButton(Owner.m_csNewButton, 137, 140, 111, 46);
-        MoveCharacterButton(Owner.m_csStartButton, 259, 140, 229, 46, primary: true);
-        MoveCharacterButton(Owner.m_csNewBigButton, 127, 58, 252, 54, primary: true);
-
-        foreach (var label in panel.GetComponentsInChildren<TMP_Text>(true))
-        {
-            if (!label.transform.IsChildOf(characterCard) && IsHeading(label, "Select character", "$menu_selectcharacter"))
-                style.Hide(label);
-        }
-        characterReady = true;
+        if (Time.unscaledTime < nextDialogScan) return;
+        nextDialogScan = Time.unscaledTime + 0.2f;
+        SkinDialog(Owner.m_newCharacterPanel);
+        SkinDialog(Owner.m_createWorldPanel);
+        SkinDialog(Owner.m_removeCharacterDialog);
+        SkinDialog(Owner.m_removeWorldDialog);
+        if (Owner.m_serverOptions) SkinDialog(Owner.m_serverOptions.gameObject);
     }
 
-    private void MoveCharacterButton(Button button, float x, float y, float width, float height, bool primary = false)
+    private void BuildWorlds()
     {
-        if (!button) return;
-        ItemUi.TopLeft(Move((RectTransform)button.transform, characterCard), x, y, width, height);
-        StyleButton(button, primary);
-    }
-
-    private void MakeWorldScreen()
-    {
-        var panel = (RectTransform)Owner.m_worldListPanel.transform;
+        var nativePanel = (RectTransform)Owner.m_worldListPanel.transform;
         worldScroll = Owner.m_worldListRoot.GetComponentInParent<ScrollRect>(true);
         if (!worldScroll) return;
-        var font = Owner.m_worldStart.GetComponentInChildren<TMP_Text>(true).font;
-        var newWorld = FindButton(panel, "OnWorldNew");
-        var manage = FindButton(panel, "OnManageSaves");
-        worldBack = FindButton(Owner.m_startGamePanel.transform, "OnStartGameBack");
-        if (worldBack)
+        var nativeTitle = nativePanel.Find("topic")?.GetComponent<TMP_Text>();
+        var font = nativeTitle ? nativeTitle.font : Owner.m_worldStart.GetComponentInChildren<TMP_Text>(true).font;
+        worldBox = (RectTransform)nativePanel.parent;
+        worldBoxOriginal = new MenuRect(worldBox);
+        worldChrome = worldBox.Find("bkg")?.GetComponent<Image>();
+        if (worldChrome)
         {
-            worldBackOriginal = new MenuRect((RectTransform)worldBack.transform);
-            style.Remember(worldBackOriginal.Restore);
-            StyleButton(worldBack);
+            worldChromeEnabled = worldChrome.enabled;
+            worldChromeRaycast = worldChrome.raycastTarget;
         }
-
-        worldFrame = ItemUi.Image(panel, "NewUI_WorldSelection", art["panel"]).rectTransform;
-        ItemUi.Stretch(worldFrame, Vector2.zero, Vector2.zero);
-        worldFrame.GetComponent<Image>().raycastTarget = true;
-        worldFrame.SetAsFirstSibling();
-        HideLargeChrome(panel, worldFrame);
-
-        const float railWidth = 192;
-        var rail = ItemUi.Image(worldFrame, "WorldOptions", art["slot"]).rectTransform;
-        rail.anchorMin = Vector2.right;
-        rail.anchorMax = Vector2.one;
-        rail.offsetMin = new Vector2(-railWidth - 13, 65);
-        rail.offsetMax = new Vector2(-13, -13);
-
-        worldBody = ItemUi.Image(worldFrame, "WorldList", art["slot"]).rectTransform;
-        ItemUi.Stretch(worldBody, new Vector2(13, 65), new Vector2(-railWidth - 25, -13));
-        var title = MenuStyle.Label(worldBody, "ScreenTitle", font,
-            MenuStyle.Translate("Select world", "Выбор мира"), 23, ItemUi.Accent);
-        title.fontStyle = FontStyles.Bold;
-        CraftingMenu.Put(title.rectTransform, 12, 8, 12, 33);
-        var optionsTitle = MenuStyle.Label(rail, "OptionsTitle", font,
-            MenuStyle.Translate("World options", "Настройки мира"), 18, ItemUi.Accent);
-        CraftingMenu.Put(optionsTitle.rectTransform, 11, 9, 11, 29);
-
-        var header = ItemUi.Rect(worldBody, "ColumnHeadings");
-        CraftingMenu.Put(header, 18, 47, 16, 20);
-        Column(header, "World", "Мир", 0, 0.44f);
-        Column(header, "Seed", "Сид", 0.45f, 0.67f);
-        Column(header, "Modifiers", "Модификаторы", 0.68f, 1);
-        var line = ItemUi.Image(worldBody, "TableDivider");
-        line.color = MenuStyle.Edge;
-        CraftingMenu.Put(line.rectTransform, 11, 68, 11, 1);
-
-        var scrollRect = Move((RectTransform)worldScroll.transform, worldBody);
-        ItemUi.Stretch(scrollRect, new Vector2(9, 10), new Vector2(-19, -74));
-        var viewport = worldScroll.viewport;
-        if (viewport && viewport != scrollRect)
+        foreach (string name in new[] { "Host", "Join" })
         {
-            style.Remember(new MenuRect(viewport).Restore);
-            ItemUi.Stretch(viewport, Vector2.zero, Vector2.zero);
+            if (worldBox.Find(name)?.GetComponent<Button>() is not Button tab) continue;
+            if (tab.targetGraphic is Image face) ButtonPalette(tab, face, false, style, tabFace: true);
+            QuietNativeTint(tab, style);
+            Format(tab.GetComponentInChildren<TMP_Text>(true), ItemUi.Ink, 19, TextAlignmentOptions.Center);
+            var group = tab.gameObject.AddComponent<CanvasGroup>();
+            worldTabs.Add(group);
+            style.Remember(() => { if (group) UnityEngine.Object.Destroy(group); });
         }
+        worldPanelOriginal = new MenuRect(nativePanel);
+        style.Remember(worldPanelOriginal.Restore);
+        style.Hide(nativeTitle);
+        Owner.m_worldListElementStep = WorldStep;
+        worldView = Card(nativePanel, "NewUI_WorldSelection", Surface).gameObject.AddComponent<CanvasGroup>();
+        ItemUi.Stretch((RectTransform)worldView.transform, new Vector2(0, 0), new Vector2(0, 58));
+        worldView.transform.SetAsFirstSibling();
+        var frame = (RectTransform)worldView.transform;
+        Heading(frame, font, nativeTitle ? nativeTitle.text : Local("$menu_selectworld"), 66);
+        Divider(frame, 126);
+
+        var catalog = Card(frame, "WorldCatalog", Inset);
+        ItemUi.Stretch(catalog, new Vector2(20, 132), new Vector2(-315, -144));
+        var details = Card(frame, "WorldDetails", Inset);
+        details.anchorMin = Vector2.right;
+        details.anchorMax = Vector2.one;
+        details.offsetMin = new Vector2(-301, 76);
+        details.offsetMax = new Vector2(-20, -144);
+        worldTitle = Label(details, "SelectedWorld", font, "", 27, ItemUi.Ink);
+        Format(worldTitle, ItemUi.Ink, 27, TextAlignmentOptions.MidlineLeft);
+        CraftingMenu.Put(worldTitle.rectTransform, 14, 8, 14, 44);
+        var heading = Label(details, "Hosting", font,
+            MenuStyle.Translate("Server", "Сервер"), 20, Gold);
+        CraftingMenu.Put(heading.rectTransform, 14, 118, 14, 30);
+
+        var scroll = Move((RectTransform)worldScroll.transform, catalog);
+        ItemUi.Stretch(scroll, new Vector2(7, 7), new Vector2(-18, -7));
+        if (scroll.TryGetComponent<Image>(out var scrollBackground)) FlatImage(scrollBackground, Color.clear, style);
         style.Remember(new MenuRect(Owner.m_worldListRoot).Restore);
-        StretchHorizontally(Owner.m_worldListRoot);
-        var scrollbar = worldScroll.verticalScrollbar;
-        if (!scrollbar)
+        if (worldScroll.verticalScrollbar is { } scrollbar && scrollbar)
         {
-            foreach (var candidate in panel.GetComponentsInChildren<Scrollbar>(true))
-            {
-                if (candidate.direction is Scrollbar.Direction.BottomToTop or Scrollbar.Direction.TopToBottom)
-                {
-                    scrollbar = candidate;
-                    break;
-                }
-            }
-        }
-        if (scrollbar)
-        {
-            var bar = Move((RectTransform)scrollbar.transform, worldBody);
+            var bar = Move((RectTransform)scrollbar.transform, catalog);
             bar.anchorMin = Vector2.right;
             bar.anchorMax = Vector2.one;
-            bar.offsetMin = new Vector2(-15, 12);
-            bar.offsetMax = new Vector2(-7, -74);
-            if (scrollbar.handleRect && scrollbar.handleRect.TryGetComponent<Image>(out var handle))
-                style.Sprite(handle, "meter-fill", MenuStyle.MutedScrollbar, force: true);
+            bar.offsetMin = new Vector2(-13, 8);
+            bar.offsetMax = new Vector2(-5, -8);
+            style.Control(scrollbar);
         }
 
-        PositionOption(Owner.m_openServerToggle, 47);
-        PositionOption(Owner.m_publicServerToggle, 87);
-        PositionOption(Owner.m_crossplayServerToggle, 127);
-        PositionOption(Owner.m_samePlatformOnlyToggleWorldPanel, 167);
-        var password = Owner.m_serverPassword ? Owner.m_serverPassword.transform as RectTransform : null;
-        if (password && password.IsChildOf(panel))
+        noWorlds = Label(catalog, "EmptyWorlds", font,
+            MenuStyle.Translate("No worlds yet", "Миров пока нет"), 22, ItemUi.Muted);
+        CraftingMenu.Put(noWorlds.rectTransform, 18, 18, 18, 40);
+        PlaceButton(Owner.m_serverOptionsButton, details, 14, 58, 14, 43);
+        PlaceOption(Owner.m_openServerToggle, details, 152);
+        PlaceOption(Owner.m_publicServerToggle, details, 195);
+        PlaceOption(Owner.m_crossplayServerToggle, details, 238);
+        PlaceOption(Owner.m_samePlatformOnlyToggleWorldPanel, details, 238);
+        var password = (RectTransform)Owner.m_serverPassword.transform;
+        var passwordLabel = nativePanel.Find("Text")?.GetComponent<TMP_Text>();
+        if (passwordLabel)
         {
-            foreach (var label in panel.GetComponentsInChildren<TMP_Text>(true))
-            {
-                if (label.transform.IsChildOf(password) || !IsHeading(label, "Server Password", "$menu_password")) continue;
-                CraftingMenu.Put(Move(label.rectTransform, rail), 12, 204, 12, 23);
-                style.Text(label, ItemUi.Muted, 14);
-            }
-            CraftingMenu.Put(Move(password, rail), 12, 231, 13, 35);
-            if (password.TryGetComponent<Image>(out var inputImage)) style.Sprite(inputImage, "slot", Color.white);
+            CraftingMenu.Put(Move(passwordLabel.rectTransform, details), 14, 285, 14, 24);
+            Format(passwordLabel, ItemUi.Muted, 16, TextAlignmentOptions.MidlineLeft);
         }
-        if (Owner.m_passwordError && Owner.m_passwordError.transform.IsChildOf(panel))
-            CraftingMenu.Put(Move(Owner.m_passwordError.rectTransform, rail), 12, 272, 12, 54);
-
-        if (Owner.m_serverOptionsButton && Owner.m_serverOptionsButton.transform.IsChildOf(panel))
+        CraftingMenu.Put(Move(password, details), 14, 312, 14, 39);
+        if (password.TryGetComponent<Image>(out var input)) style.Sprite(input, "slot", Color.white);
+        if (Owner.m_passwordError)
         {
-            var modifiers = Move((RectTransform)Owner.m_serverOptionsButton.transform, rail);
-            modifiers.anchorMin = new Vector2(0, 0);
-            modifiers.anchorMax = new Vector2(1, 0);
-            modifiers.offsetMin = new Vector2(12, 12);
-            modifiers.offsetMax = new Vector2(-12, 51);
-            StyleButton(Owner.m_serverOptionsButton);
+            var error = Owner.m_passwordError;
+            CraftingMenu.Put(Move(error.rectTransform, details), 14, 356, 14, 40);
+            style.Text(error, new Color32(255, 163, 138, 255), 16);
         }
 
-        SetupFooter(newWorld, 0.17f, 0.30f);
-        SetupFooter(Owner.m_worldRemove, 0.31f, 0.46f);
-        SetupFooter(manage, 0.47f, 0.70f);
-        SetupFooter(Owner.m_worldStart, 0.72f, 0.98f, true);
-        foreach (var label in Owner.m_startGamePanel.GetComponentsInChildren<TMP_Text>(true))
+        if (Owner.m_worldSourceInfoPanel && Owner.m_worldSourceInfo)
         {
-            if (!label.transform.IsChildOf(worldFrame) && IsHeading(label, "Select world", "$menu_selectworld"))
-                style.Hide(label);
-        }
-        if (Owner.m_worldSourceInfoPanel && Owner.m_worldSourceInfoPanel.transform.IsChildOf(panel))
-            style.Scan(Owner.m_worldSourceInfoPanel.transform);
-        worldReady = true;
-        RefreshWorldRows();
-
-        void Column(Transform parent, string english, string russian, float left, float right)
-        {
-            var label = MenuStyle.Label(parent, english, font, MenuStyle.Translate(english, russian), 13, ItemUi.Muted);
-            SetColumn(label.rectTransform, left, right);
+            var note = Move((RectTransform)Owner.m_worldSourceInfoPanel.transform, details);
+            PlaceBottom(note, 14, 8, 14, 111);
+            style.Hide(note.GetComponent<Image>());
+            style.Hide(note.Find("topic")?.GetComponent<TMP_Text>());
+            ItemUi.Stretch(Move(Owner.m_worldSourceInfo.rectTransform, note), Vector2.zero, Vector2.zero);
+            WrapNote(Owner.m_worldSourceInfo, 16);
         }
 
-        void PositionOption(Toggle control, float top)
-        {
-            if (!control || !control.transform.IsChildOf(panel)) return;
-            var rect = Move((RectTransform)control.transform, rail);
-            CraftingMenu.Put(rect, 12, top, 12, 34);
-            style.Control(control);
-            var label = control.GetComponentInChildren<TMP_Text>(true);
-            if (!label) return;
-            style.Remember(new MenuRect(label.rectTransform).Restore);
-            var autosizing = label.enableAutoSizing;
-            var min = label.fontSizeMin;
-            var max = label.fontSizeMax;
-            var overflow = label.overflowMode;
-            style.Remember(() =>
-            {
-                if (!label) return;
-                label.enableAutoSizing = autosizing;
-                label.fontSizeMin = min;
-                label.fontSizeMax = max;
-                label.overflowMode = overflow;
-            });
-            ItemUi.Stretch(label.rectTransform, new Vector2(36, 0), new Vector2(-2, 0));
-            label.fontSizeMin = 11;
-            label.fontSizeMax = 15;
-            label.enableAutoSizing = true;
-            label.overflowMode = HudStyle.ClippedText(label);
-            style.Text(label, ItemUi.Ink, 15);
-        }
-
-        void SetupFooter(Button button, float left, float right, bool primary = false)
-        {
-            if (!button || !button.transform.IsChildOf(panel)) return;
-            style.Remember(new MenuRect((RectTransform)button.transform).Restore);
-            PlaceFooter(button, left, right);
-            StyleButton(button, primary);
-        }
+        PlaceButton(FindButton(nativePanel, "OnWorldNew"), frame, 20, 76, 630, 44, bottom: true);
+        PlaceButton(FindButton(nativePanel, "OnManageSaves"), frame, 222, 76, 315, 44, bottom: true);
+        PlaceButton(FindButton(nativePanel, "OnStartGameBack"), frame, 20, 20, 630, 44, bottom: true);
+        PlaceButton(Owner.m_worldRemove, frame, 222, 20, 315, 44, bottom: true, danger: true);
+        PlaceButton(Owner.m_worldStart, frame, 539, 20, 20, 44, bottom: true, primary: true);
     }
 
-    private void PlaceFooter(Button button, float left, float right)
+    private void RefreshWorlds(bool modal)
     {
-        var rect = (RectTransform)button.transform;
-        rect.SetParent(worldFrame, false);
-        rect.localScale = Vector3.one;
-        rect.localRotation = Quaternion.identity;
-        rect.anchorMin = new Vector2(left, 0);
-        rect.anchorMax = new Vector2(right, 0);
-        rect.pivot = Vector2.zero;
-        rect.offsetMin = new Vector2(0, 11);
-        rect.offsetMax = new Vector2(0, 54);
-    }
-
-    private void RefreshWorldRows()
-    {
-        if (!worldScroll) return;
-        int index = 0;
-        worldRows.RemoveWhere(row => !row);
+        // Valheim pools the native rows. Keep their callbacks, tooltips and selection state.
+        int count = 0;
+        string selectedName = "";
         foreach (RectTransform row in Owner.m_worldListRoot)
         {
             if (!row.gameObject.activeSelf || !row.TryGetComponent<Button>(out var button)) continue;
-            if (worldRows.Add(row))
-            {
-                style.Remember(new MenuRect(row).Restore);
-                StretchHorizontally(row);
-                row.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 37);
-                StyleButton(button);
-                var selected = row.Find("selected") as RectTransform;
-                if (selected)
-                {
-                    style.Remember(new MenuRect(selected).Restore);
-                    ItemUi.Stretch(selected, new Vector2(1, 0), new Vector2(-1, 0));
-                    style.Sprite(selected.GetComponent<Image>(), "selected", Color.white, force: true);
-                }
-                FormatCell(row, "name", 0.00f, 0.44f, 16, ItemUi.Ink);
-                FormatCell(row, "seed", 0.45f, 0.67f, 14, ItemUi.Muted);
-                FormatCell(row, "modifiers", 0.68f, 0.94f, 13, ItemUi.Muted);
-                foreach (string source in new[] { "source_cloud", "source_local", "source_legacy" })
-                {
-                    if (row.Find(source) is not RectTransform icon) continue;
-                    style.Remember(new MenuRect(icon).Restore);
-                    icon.anchorMin = icon.anchorMax = icon.pivot = new Vector2(1, 0.5f);
-                    icon.sizeDelta = new Vector2(13, 13);
-                    icon.anchoredPosition = new Vector2(-6, 0);
-                }
-            }
-            var target = new Vector2(0, -index++ * Owner.m_worldListElementStep);
-            if (target != row.anchoredPosition) row.anchoredPosition = target;
+            if (!worldRows.TryGetValue(row, out var item)) item = StyleWorldRow(row, button);
+            count++;
+            if (item.Selected.activeSelf) selectedName = item.Name.text;
         }
-        Owner.m_worldListRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,
-            Mathf.Max(worldScroll.viewport ? worldScroll.viewport.rect.height : 0, index * Owner.m_worldListElementStep));
+        if (worldRows.Count > count)
+        {
+            foreach (var row in worldRows.Keys)
+                if (!row) removedWorldRows.Add(row);
+            foreach (var row in removedWorldRows)
+            {
+                worldRows[row].Style.Dispose();
+                worldRows.Remove(row);
+            }
+            removedWorldRows.Clear();
+        }
+        if (worldTitle.text != selectedName) worldTitle.text = selectedName;
+        noWorlds.gameObject.SetActive(count == 0);
+        Block(worldView, modal);
+        if (worldTabsBlocked != modal)
+        {
+            worldTabsBlocked = modal;
+            foreach (var group in worldTabs)
+                if (group) Block(group, modal);
+        }
+        if (modal) worldFocused = false;
+        else if (!worldFocused)
+        {
+            worldFocused = true;
+            FocusOnOpen(Owner.m_worldStart, worldBox);
+        }
     }
 
-    private void FormatCell(Transform row, string name, float left, float right, float size, Color tone)
+    private (MenuStyle Style, GameObject Selected, TMP_Text Name) StyleWorldRow(RectTransform row, Button button)
     {
-        var label = row.Find(name)?.GetComponent<TMP_Text>();
+        var rowStyle = new MenuStyle(art);
+        var selected = (RectTransform)row.Find("selected");
+        var item = (rowStyle, selected.gameObject, row.Find("name").GetComponent<TMP_Text>());
+        worldRows.Add(row, item);
+        rowStyle.Remember(new MenuRect(row).Restore);
+        var y = row.anchoredPosition.y;
+        row.anchorMin = Vector2.up;
+        row.anchorMax = Vector2.one;
+        row.pivot = Vector2.up;
+        row.anchoredPosition = new Vector2(0, y);
+        row.sizeDelta = new Vector2(0, WorldStep - 6);
+        if (button.targetGraphic is Image background) ButtonPalette(button, background, false, rowStyle);
+        QuietNativeTint(button, rowStyle);
+
+        rowStyle.Remember(new MenuRect(selected).Restore);
+        ItemUi.Stretch(selected, Vector2.zero, Vector2.zero);
+        var selectedImage = selected.GetComponent<Image>();
+        FlatImage(selectedImage, SelectionWash, rowStyle);
+        var mark = SelectionMark(selected);
+        rowStyle.Remember(() => ItemUi.Destroy(mark));
+
+        StyleCell("name", 18, 5, 37, 29, 24, ItemUi.Ink);
+        StyleCell("seed", 18, 34, 340, 23, 16, ItemUi.Muted);
+        StyleCell("modifiers", 174, 34, 38, 23, 16, ItemUi.Muted);
+        foreach (string source in new[] { "source_cloud", "source_local", "source_legacy" })
+        {
+            if (row.Find(source) is not RectTransform icon) continue;
+            rowStyle.Remember(new MenuRect(icon).Restore);
+            icon.anchorMin = icon.anchorMax = icon.pivot = Vector2.one;
+            icon.anchoredPosition = new Vector2(-12, -9);
+            icon.sizeDelta = new Vector2(20, 20);
+        }
+
+        return item;
+
+        void StyleCell(string name, float left, float top, float right, float height, float size, Color ink)
+        {
+            var label = row.Find(name)?.GetComponent<TMP_Text>();
+            if (!label) return;
+            rowStyle.Remember(new MenuRect(label.rectTransform).Restore);
+            CraftingMenu.Put(label.rectTransform, left, top, right, height);
+            Format(label, ink, size, TextAlignmentOptions.MidlineLeft, rowStyle);
+        }
+    }
+
+    private void ExpandWorldBox()
+    {
+        if (!worldExpanded)
+        {
+            worldExpanded = true;
+            // The new backing extends under the tabs in the shared Start Game panel.
+            Owner.m_worldListPanel.transform.SetAsFirstSibling();
+            if (worldChrome)
+            {
+                worldChrome.enabled = false;
+                worldChrome.raycastTarget = false;
+            }
+        }
+
+        var parent = (RectTransform)worldBox.parent;
+        float scale = Mathf.Min(1, parent.rect.width / 1520, parent.rect.height / 850);
+        LeftCard(worldBox, 72, 840, 744, scale);
+        ItemUi.Stretch((RectTransform)Owner.m_worldListPanel.transform, Vector2.zero, new Vector2(0, -58));
+    }
+
+    private void RestoreWorldBox()
+    {
+        if (!worldExpanded) return;
+        worldExpanded = false;
+        worldBoxOriginal.Restore();
+        worldPanelOriginal.Restore();
+        if (worldChrome)
+        {
+            worldChrome.enabled = worldChromeEnabled;
+            worldChrome.raycastTarget = worldChromeRaycast;
+        }
+        foreach (var group in worldTabs)
+            if (group) Block(group, false);
+        worldTabsBlocked = false;
+    }
+
+    private void PlaceOption(Toggle control, RectTransform parent, float top)
+    {
+        if (!control || !control.transform.IsChildOf(Owner.m_worldListPanel.transform)) return;
+        CraftingMenu.Put(Move((RectTransform)control.transform, parent), 18, top, 12, 35);
+        if (control.targetGraphic is Image face) FlatImage(face, Hover, style);
+        QuietNativeTint(control, style);
+        var label = control.transform.Find("Label")?.GetComponent<TMP_Text>();
         if (!label) return;
-        style.Remember(new MenuRect(label.rectTransform).Restore);
-        SetColumn(label.rectTransform, left, right);
-        style.Text(label, tone, size);
-        var oldAlignment = label.alignment;
-        var oldWrapping = label.textWrappingMode;
-        var oldOverflow = label.overflowMode;
-        style.Remember(() =>
+        ItemUi.Stretch(Move(label.rectTransform, (RectTransform)control.transform), new Vector2(36, 0), new Vector2(0, 0));
+        Format(label, ItemUi.Ink, 19, TextAlignmentOptions.MidlineLeft);
+    }
+
+    private void PlaceButton(Button button, RectTransform parent, float left, float y, float right, float height,
+        bool bottom = false, bool primary = false, bool danger = false)
+    {
+        if (!button) return;
+        var rect = Move((RectTransform)button.transform, parent);
+        if (bottom) PlaceBottom(rect, left, y, right, height);
+        else CraftingMenu.Put(rect, left, y, right, height);
+
+        if (button.targetGraphic is Image image) ButtonPalette(button, image, primary, style);
+        QuietNativeTint(button, style);
+        var label = button.GetComponentInChildren<TMP_Text>(true);
+        if (!label) return;
+        var labelRect = Move(label.rectTransform, rect);
+        ItemUi.Stretch(labelRect, new Vector2(7, 0), new Vector2(-7, 0));
+        Format(label, primary ? OnGold : danger ? new Color32(255, 181, 154, 255) : ItemUi.Ink,
+            primary ? 25 : 19, TextAlignmentOptions.Center);
+    }
+
+    private static void PlaceBottom(RectTransform rect, float left, float bottom, float right, float height)
+    {
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.right;
+        rect.offsetMin = new Vector2(left, bottom);
+        rect.offsetMax = new Vector2(-right, bottom + height);
+    }
+
+    private static void ButtonPalette(Button button, Image background, bool primary, MenuStyle restore, bool tabFace = false)
+    {
+        var originalTransition = button.transition;
+        var originalColors = button.colors;
+        restore?.Remember(() =>
+        {
+            if (!button) return;
+            button.colors = originalColors;
+            button.transition = originalTransition;
+        });
+        button.transition = Selectable.Transition.ColorTint;
+        FlatImage(background, Color.white, restore);
+        button.colors = new ColorBlock
+        {
+            normalColor = primary ? Gold : Row,
+            highlightedColor = primary ? new Color32(244, 211, 151, 255) : Hover,
+            selectedColor = primary ? new Color32(255, 226, 156, 255) : Focus,
+            pressedColor = primary ? new Color32(198, 155, 86, 255) : Selected,
+            disabledColor = tabFace ? Selected : new Color32(115, 119, 108, 255),
+            colorMultiplier = 1,
+            fadeDuration = 0.10f
+        };
+    }
+
+    private static void FlatImage(Image image, Color tint, MenuStyle restore)
+    {
+        if (!image) return;
+        var sprite = image.sprite;
+        var active = image.overrideSprite;
+        var color = image.color;
+        var type = image.type;
+        restore?.Remember(() =>
+        {
+            if (!image) return;
+            image.sprite = sprite;
+            image.overrideSprite = active == sprite ? null : active;
+            image.color = color;
+            image.type = type;
+        });
+        restore?.Claim(image);
+        image.overrideSprite = null;
+        image.sprite = null;
+        image.color = tint;
+        image.type = Image.Type.Simple;
+    }
+
+    private static void QuietNativeTint(Selectable control, MenuStyle restore)
+    {
+        Disable(control.GetComponent<ButtonTextColor>());
+        Disable(control.GetComponent<ButtonImageColor>());
+
+        void Disable(Behaviour component)
+        {
+            if (!component || !component.enabled) return;
+            restore.Remember(() => { if (component) component.enabled = true; });
+            component.enabled = false;
+        }
+    }
+
+    private static TextMeshProUGUI Label(Transform parent, string name, TMP_FontAsset font, string title,
+        float size, Color ink)
+    {
+        var label = MenuStyle.Label(parent, name, font, title, size, ink);
+        label.overflowMode = TextOverflowModes.Truncate;
+        label.textWrappingMode = TextWrappingModes.NoWrap;
+        return label;
+    }
+
+    private void WrapNote(TMP_Text note, float size)
+    {
+        Format(note, ItemUi.Muted, size, TextAlignmentOptions.TopLeft);
+        note.textWrappingMode = TextWrappingModes.Normal;
+    }
+
+    private void Format(TMP_Text label, Color ink, float size, TextAlignmentOptions alignment, MenuStyle owner = null)
+    {
+        owner ??= style;
+        owner.Text(label, ink, size);
+        var previousAlignment = label.alignment;
+        var previousOverflow = label.overflowMode;
+        var previousWrap = label.textWrappingMode;
+        var auto = label.enableAutoSizing;
+        var min = label.fontSizeMin;
+        var max = label.fontSizeMax;
+        owner.Remember(() =>
         {
             if (!label) return;
-            label.alignment = oldAlignment;
-            label.textWrappingMode = oldWrapping;
-            label.overflowMode = oldOverflow;
+            label.alignment = previousAlignment;
+            label.overflowMode = previousOverflow;
+            label.textWrappingMode = previousWrap;
+            label.enableAutoSizing = auto;
+            label.fontSizeMin = min;
+            label.fontSizeMax = max;
         });
-        label.alignment = TextAlignmentOptions.MidlineLeft;
+        label.alignment = alignment;
+        label.overflowMode = TextOverflowModes.Truncate;
         label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = HudStyle.ClippedText(label);
+        label.fontSizeMin = size * 0.78f;
+        label.fontSizeMax = size;
+        label.enableAutoSizing = true;
     }
 
-    private void HideLargeChrome(RectTransform panel, Transform replacement)
-    {
-        var plate = panel.GetComponent<Image>();
-        if (plate) style.Hide(plate);
-        foreach (var image in panel.GetComponentsInChildren<Image>(true))
-        {
-            if (image == plate || image.transform.IsChildOf(replacement) || !image.sprite
-                || !image.sprite.name.StartsWith("woodpanel", StringComparison.Ordinal)) continue;
-            var rect = image.rectTransform.rect;
-            if (rect.width > panel.rect.width * 0.60f && rect.height > panel.rect.height * 0.60f)
-                style.Hide(image);
-        }
-    }
-
-    private RectTransform Move(RectTransform rect, RectTransform destination)
+    private RectTransform Move(RectTransform rect, RectTransform parent)
     {
         style.Remember(new MenuRect(rect).Restore);
-        rect.SetParent(destination, false);
+        rect.SetParent(parent, false);
         rect.localScale = Vector3.one;
         rect.localRotation = Quaternion.identity;
         return rect;
     }
 
-    private void StyleButton(Button button, bool primary = false)
+    private RectTransform Card(Transform parent, string name, Color tint, bool raycast = false)
     {
-        style.Control(button);
-        if (primary && button.targetGraphic is Image image) image.sprite = art["selected"];
-        style.Text(button.GetComponentInChildren<TMP_Text>(true), primary ? ItemUi.Accent : ItemUi.Ink);
+        var image = ItemUi.Image(parent, name);
+        image.color = tint;
+        image.raycastTarget = raycast;
+        return image.rectTransform;
     }
 
-    private void StyleTitle(TMP_Text label, float size)
+    private static void Heading(Transform parent, TMP_FontAsset font, string title, float top)
     {
-        style.Text(label, ItemUi.Ink, size);
-        var alignment = label.alignment;
-        var wrap = label.textWrappingMode;
-        var overflow = label.overflowMode;
-        style.Remember(() =>
-        {
-            if (!label) return;
-            label.alignment = alignment;
-            label.textWrappingMode = wrap;
-            label.overflowMode = overflow;
-        });
-        label.alignment = TextAlignmentOptions.Center;
-        label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = HudStyle.ClippedText(label);
+        var text = Label(parent, "ScreenTitle", font, title, 39, ItemUi.Ink);
+        CraftingMenu.Put(text.rectTransform, 20, top, 20, 54);
     }
 
-    private static bool IsHeading(TMP_Text label, string english, string key) => string.Equals(label.text, english,
-        StringComparison.OrdinalIgnoreCase) || label.text == key || label.text == Localization.instance.Localize(key);
+    private static Image SelectionMark(RectTransform parent)
+    {
+        var strip = ItemUi.Image(parent, "SelectionMark");
+        strip.color = Gold;
+        strip.rectTransform.anchorMin = Vector2.zero;
+        strip.rectTransform.anchorMax = Vector2.up;
+        strip.rectTransform.offsetMin = new Vector2(4, 6);
+        strip.rectTransform.offsetMax = new Vector2(8, -6);
+        return strip;
+    }
+
+    private static void Divider(Transform parent, float top)
+    {
+        var line = ItemUi.Image(parent, "Divider");
+        line.color = Gold;
+        CraftingMenu.Put(line.rectTransform, 20, top, 20, 1);
+    }
+
+    private static void LeftCard(RectTransform rect, float left, float width, float height, float scale)
+    {
+        rect.anchorMin = rect.anchorMax = new Vector2(0, 0.5f);
+        rect.pivot = new Vector2(0, 0.5f);
+        rect.sizeDelta = new Vector2(width, height);
+        rect.anchoredPosition = new Vector2(left * scale, 0);
+        rect.localScale = Vector3.one * scale;
+    }
+
+    private void SkinDialog(GameObject dialog)
+    {
+        if (Active(dialog)) style.Scan(dialog.transform);
+    }
+
+    private static void Block(CanvasGroup group, bool modal)
+    {
+        group.interactable = group.blocksRaycasts = !modal;
+    }
+
+    private static void FocusOnOpen(Button target, Transform panel)
+    {
+        var selected = EventSystem.current?.currentSelectedGameObject;
+        if (target && target.gameObject.activeInHierarchy && target.IsInteractable() &&
+            (!selected || !selected.activeInHierarchy || !selected.transform.IsChildOf(panel))) target.Select();
+    }
+
+    private static bool Active(GameObject target) => target && target.activeInHierarchy;
+    private static string Local(string key) => Localization.instance?.Localize(key) ?? key;
 
     private static Button FindButton(Transform root, string method)
     {
@@ -423,36 +553,18 @@ internal sealed class SelectionMenus : IDisposable
         return null;
     }
 
-    private static void SetColumn(RectTransform rect, float left, float right)
-    {
-        rect.anchorMin = new Vector2(left, 0);
-        rect.anchorMax = new Vector2(right, 1);
-        rect.offsetMin = new Vector2(6, 0);
-        rect.offsetMax = new Vector2(-4, 0);
-    }
-
-    private static void StretchHorizontally(RectTransform rect)
-    {
-        rect.anchorMin = new Vector2(0, rect.anchorMin.y);
-        rect.anchorMax = new Vector2(1, rect.anchorMax.y);
-        rect.pivot = new Vector2(0, rect.pivot.y);
-        rect.offsetMin = new Vector2(0, rect.offsetMin.y);
-        rect.offsetMax = new Vector2(0, rect.offsetMax.y);
-    }
-
-    private static void CenterBottom(RectTransform rect, float x, float y, float width, float height)
-    {
-        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0);
-        rect.sizeDelta = new Vector2(width, height);
-        rect.anchoredPosition = new Vector2(x, y);
-    }
-
     public void Dispose()
     {
-        if (Owner) Owner.m_worldListElementStep = worldStep;
+        if (Owner) Owner.m_worldListElementStep = originalWorldStep;
+        RestoreWorldBox();
+        foreach (var row in worldRows.Values) row.Style.Dispose();
+        HideCharacters();
         style.Dispose();
         ItemUi.Destroy(mainMenuBanner);
-        ItemUi.Destroy(characterCard);
-        ItemUi.Destroy(worldFrame);
+        ItemUi.Destroy(characterShade);
+        ItemUi.Destroy(characterControls);
+        ItemUi.Destroy(characterDetails?.Root);
+        ItemUi.Destroy(worldView);
+        if (Owner && worldBox && Active(Owner.m_worldListPanel)) updateWorldList(Owner, false);
     }
 }
