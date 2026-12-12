@@ -298,7 +298,7 @@ internal sealed class PlayersPage
             ItemUi.TopLeft(name.rectTransform, ContentLeft, Padding, visibleNameWidth, HeaderHeight);
             ItemUi.TopLeft(self.rectTransform, ContentLeft + visibleNameWidth + 5, Padding, selfWidth, HeaderHeight);
             bool clipped = nameWidth > nameSpace;
-            name.overflowMode = clipped ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
+            name.overflowMode = clipped ? HudStyle.ClippedText(name) : TextOverflowModes.Overflow;
             if (nameTip)
             {
                 if (clipped && (nameChanged || !nameTip.enabled))

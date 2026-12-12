@@ -7,8 +7,9 @@ namespace ValheimNewUI;
 internal readonly struct PinIngredient
 {
     internal readonly string Name;
-    internal readonly int Amount, MaxQuality;
-    internal PinIngredient(string name, int amount, int maxQuality = 1) =>
+    internal readonly long Amount;
+    internal readonly int MaxQuality;
+    internal PinIngredient(string name, long amount, int maxQuality = 1) =>
         (Name, Amount, MaxQuality) = (name, amount, maxQuality);
 }
 
@@ -23,9 +24,9 @@ internal sealed class RecipePinCost
 internal readonly struct PinMaterial
 {
     internal readonly string Name;
-    internal readonly int Have, Need;
+    internal readonly long Have, Need;
     internal bool Ready => Have >= Need;
-    internal PinMaterial(string name, int have, int need) => (Name, Have, Need) = (name, have, need);
+    internal PinMaterial(string name, long have, long need) => (Name, Have, Need) = (name, have, need);
 }
 
 internal sealed class RecipePinPlan
@@ -61,7 +62,6 @@ internal sealed class RecipePinPlan
 
         var recipes = new RecipeMaterials[costs.Count];
         var choices = new List<Allocation[]>();
-        int missing = 0;
         for (int i = 0; i < costs.Count; i++)
         {
             var cost = costs[i];
@@ -79,11 +79,11 @@ internal sealed class RecipePinPlan
             {
                 var ingredient = ingredients[j];
                 var supply = supplies[ingredient.Name];
-                int most = 0;
+                long most = 0;
                 for (int q = 0; q < ingredient.MaxQuality; q++) most = Math.Max(most, supply.Have[q]);
                 materials[j] = new PinMaterial(ingredient.Name, most, ingredient.Amount);
                 if (cost.AnyIngredient) AddQualities(alternatives, ingredient, supply);
-                else if (ingredient.MaxQuality == 1) missing += new Allocation(supply, 0, ingredient.Amount).Add();
+                else if (ingredient.MaxQuality == 1) new Allocation(supply, 0, ingredient.Amount).Add();
                 else
                 {
                     var qualityOptions = new List<Allocation>();
@@ -98,33 +98,63 @@ internal sealed class RecipePinPlan
 
         // Reserve fixed inputs first, then find a plan for recipes with alternate materials or
         // qualities. A batch uses a single quality, but separate batches can use different ones.
+        var shared = new HashSet<Supply>();
+        var seen = new HashSet<Supply>();
+        foreach (var options in choices)
+            foreach (var supply in options.Select(x => x.Supply).Distinct())
+                if (!seen.Add(supply)) shared.Add(supply);
+
+        // Independent choices cannot affect a later allocation. Resolve them once so
+        // their combinations never consume the search budget for contested stock.
+        choices.RemoveAll(options =>
+        {
+            if (options.Any(x => shared.Contains(x.Supply))) return false;
+            options.OrderBy(x => x.Shortage).First().Add();
+            return true;
+        });
+        Allocate(choices);
+        var total = supplies.Values.Where(supply => supply.Need.Any(n => n > 0)).Select(supply => supply.Summary()).ToArray();
+        return new RecipePinPlan(recipes, total, recipes.All(x => x.Ready) && total.All(x => x.Ready));
+    }
+
+    private static void Allocate(List<Allocation[]> choices)
+    {
+        if (choices.Count == 0) return;
         var best = new Allocation[choices.Count];
         var path = new Allocation[choices.Count];
-        int bestMissing = int.MaxValue;
-        int budget = 16384; // Keep pathological modded recipe sets from stalling the render thread.
-        Search(0, missing);
-        foreach (var input in best) input.Add();
-        var total = supplies.Values.Where(supply => supply.Need.Sum() > 0).Select(supply => supply.Summary()).ToArray();
-        return new RecipePinPlan(recipes, total, recipes.All(x => x.Ready) && total.All(x => x.Ready));
-
-        void Search(int index, int deficit)
+        var options = new Allocation[choices.Count][];
+        var next = new int[choices.Count];
+        var deficit = new long[choices.Count + 1];
+        long bestMissing = long.MaxValue;
+        int budget = Math.Max(16384, choices.Count);
+        int depth = 0;
+        // Walk the search tree iteratively, so large pin lists cannot overflow the stack.
+        while (depth >= 0)
         {
-            if (deficit >= bestMissing || (budget-- <= 0 && bestMissing != int.MaxValue)) return;
-            if (index == choices.Count)
+            if (depth == choices.Count)
             {
                 Array.Copy(path, best, path.Length);
-                bestMissing = deficit;
-                return;
+                bestMissing = deficit[depth];
             }
-            // Try the least costly current option first; recipe/quality order breaks ties.
-            foreach (var input in choices[index].OrderBy(x => x.Shortage))
+            else if (budget > 0 && bestMissing > 0 && next[depth] < choices[depth].Length)
             {
-                path[index] = input;
-                Search(index + 1, deficit + input.Add());
-                input.Remove();
-                if (bestMissing == missing || budget <= 0) break;
+                if (next[depth] == 0)
+                    options[depth] = choices[depth].OrderBy(x => x.Shortage).ToArray();
+                var input = options[depth][next[depth]++];
+                budget--;
+                if (deficit[depth] + input.Shortage < bestMissing)
+                {
+                    path[depth] = input;
+                    deficit[depth + 1] = deficit[depth] + input.Add();
+                    depth++;
+                    continue;
+                }
+                // Remaining options have equal or greater shortage.
             }
+            if (depth < choices.Count) next[depth] = 0;
+            if (--depth >= 0) path[depth].Remove();
         }
+        foreach (var input in best) input.Add();
     }
 
     private static void AddQualities(List<Allocation> options, PinIngredient ingredient, Supply supply)
@@ -137,17 +167,17 @@ internal sealed class RecipePinPlan
     {
         internal readonly string Name;
         internal int MaxQuality;
-        internal int[] Have, Need;
+        internal long[] Have, Need;
         internal Supply(string name) => Name = name;
         internal void Read(Func<string, int, int> count)
         {
-            Have = new int[MaxQuality];
-            Need = new int[MaxQuality];
+            Have = new long[MaxQuality];
+            Need = new long[MaxQuality];
             for (int i = 0; i < Have.Length; i++) Have[i] = count(Name, i + 1);
         }
         internal PinMaterial Summary()
         {
-            int requested = 0, used = 0;
+            long requested = 0, used = 0;
             for (int i = 0; i < Need.Length; i++)
             {
                 requested += Need[i];
@@ -159,17 +189,18 @@ internal sealed class RecipePinPlan
 
     private readonly struct Allocation
     {
-        private readonly Supply supply;
-        private readonly int index, amount;
-        internal Allocation(Supply supply, int index, int amount) =>
-            (this.supply, this.index, this.amount) = (supply, index, amount);
-        internal int Shortage => amount - Math.Min(amount, Math.Max(0, supply.Have[index] - supply.Need[index]));
-        internal int Add()
+        internal readonly Supply Supply;
+        private readonly int index;
+        private readonly long amount;
+        internal Allocation(Supply supply, int index, long amount) =>
+            (Supply, this.index, this.amount) = (supply, index, amount);
+        internal long Shortage => amount - Math.Min(amount, Math.Max(0, Supply.Have[index] - Supply.Need[index]));
+        internal long Add()
         {
-            int shortage = Shortage;
-            supply.Need[index] += amount;
+            long shortage = Shortage;
+            Supply.Need[index] += amount;
             return shortage;
         }
-        internal void Remove() => supply.Need[index] -= amount;
+        internal void Remove() => Supply.Need[index] -= amount;
     }
 }

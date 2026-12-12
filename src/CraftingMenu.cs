@@ -365,7 +365,7 @@ internal sealed class CraftingMenu : IDisposable
             var label = row.Find("name")?.GetComponent<TMP_Text>();
             if (label)
             {
-                label.overflowMode = TextOverflowModes.Ellipsis;
+                label.overflowMode = HudStyle.ClippedText(label);
                 label.textWrappingMode = TextWrappingModes.NoWrap;
             }
         }
