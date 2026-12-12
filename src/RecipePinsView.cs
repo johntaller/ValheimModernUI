@@ -74,7 +74,7 @@ internal sealed class RecipePinsView : IDisposable
         var parent = (RectTransform)root.parent;
         var left = parent.InverseTransformPoint(first.TransformPoint(new Vector2(first.rect.xMin, 0)));
         var right = parent.InverseTransformPoint(last.TransformPoint(new Vector2(last.rect.xMax, 0)));
-        var bottom = parent.InverseTransformPoint(below.TransformPoint(new Vector2(0, below.rect.yMin)));
+
         float availableWidth = Mathf.Max(1, right.x - left.x);
         if (!interactive)
         {
@@ -110,8 +110,17 @@ internal sealed class RecipePinsView : IDisposable
             else DrawHud();
         }
         float height = interactive ? HeaderHeight + Mathf.Min(visibleRows.Length, lines.Count) * LineHeight + Padding : hudHeight;
-        ItemUi.TopLeft(root, left.x - parent.rect.xMin, parent.rect.yMax - bottom.y + Padding, width, height);
+        ItemUi.TopLeft(root, left.x - parent.rect.xMin, -root.anchoredPosition.y, width, height);
+        if (below) AlignBelow(below);
         return parent.TransformVector(Vector3.up * (height + Padding)).y;
+    }
+
+    internal void AlignBelow(RectTransform below)
+    {
+        if (!root.gameObject.activeSelf) return;
+        var parent = (RectTransform)root.parent;
+        var bottom = parent.InverseTransformPoint(below.TransformPoint(new Vector2(0, below.rect.yMin)));
+        root.anchoredPosition = new Vector2(root.anchoredPosition.x, bottom.y - parent.rect.yMax - Padding);
     }
 
     private int PageCount => Mathf.Max(1, (lines.Count + visibleRows.Length - 1) / visibleRows.Length);

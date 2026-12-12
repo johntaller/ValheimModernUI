@@ -454,7 +454,7 @@ internal sealed class ItemInterface : IDisposable
         internal void Refresh(bool open, Player player, RectTransform firstQuickSlot, RectTransform lastQuickSlot, float pitch)
         {
             actions.Refresh(open);
-            float pinSpace = recipePins.Refresh(open, firstQuickSlot, lastQuickSlot, firstQuickSlot, actions.IsOpen);
+            float pinSpace = recipePins.Refresh(open, firstQuickSlot, lastQuickSlot, null, actions.IsOpen);
             if (!open)
             {
                 if (wasOpen) Close();
@@ -534,8 +534,9 @@ internal sealed class ItemInterface : IDisposable
             if (firstBagSlot && lastBagSlot || equipmentRow == 1 && gear.Count > 0)
             {
                 float scale = FitBackpack(firstBagSlot, lastBagSlot, firstQuickSlot, pitch, pinSpace, storageFirst, storageLast);
-                AlignBag(firstBagSlot, lastBagSlot, firstQuickSlot, pitch, pinSpace, equipmentRow >= 0);
-                if (storageFirst && storageLast) storage.Fit(storageFirst, storageLast, scale, body);
+                AlignBag(firstBagSlot, lastBagSlot, firstQuickSlot, pitch, equipmentRow >= 0);
+                recipePins.AlignBelow(body);
+                if (storageFirst && storageLast) storage.Fit(scale, body, pinSpace);
                 else storage?.Close();
                 if (equipmentRow >= 0) equipment.Refresh(player, equipmentRow);
                 UpdateWeight(player);
@@ -714,7 +715,7 @@ internal sealed class ItemInterface : IDisposable
             bool hasStorage = storageFirst && storageLast;
             float floor = canvasRect.TransformPoint(new Vector2(0, canvasRect.rect.yMin +
                 (hasStorage ? 30 : VitalsView.Clearance) + 76)).y;
-            float storageHeight = hasStorage ? WorldHeight(storageFirst, storageLast) / storage.Scale : 0;
+            float storageHeight = hasStorage ? storage.WorldHeight : 0;
             if (hasStorage) floor += root.TransformVector(Vector3.up * StoragePanel.Overhead).y;
             float scale = Mathf.Clamp((baseline - floor) / Mathf.Max(1, bagHeight + storageHeight), 0.2f, 1);
             if (!Mathf.Approximately(current, scale)) playerGridRoot.localScale = gridScale * scale;
@@ -725,10 +726,9 @@ internal sealed class ItemInterface : IDisposable
             first.TransformPoint(new Vector2(first.rect.xMin, first.rect.yMax)).y
             - last.TransformPoint(new Vector2(last.rect.xMax, last.rect.yMin)).y;
 
-        private void AlignBag(RectTransform first, RectTransform last, RectTransform quickSlot, float pitch, float pinSpace, bool showEquipment)
+        private void AlignBag(RectTransform first, RectTransform last, RectTransform quickSlot, float pitch, bool showEquipment)
         {
             var baseline = quickSlot.TransformPoint(quickSlot.rect.center + Vector2.down * (pitch + 22));
-            baseline.y -= pinSpace;
             var center = first ? first.TransformPoint(first.rect.center) :
                 root.TransformPoint(new Vector2(root.rect.xMin + pitch / 2, root.rect.yMax - pitch / 2));
             var target = root.position + baseline - center;
