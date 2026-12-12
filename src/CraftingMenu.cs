@@ -25,7 +25,7 @@ internal sealed class CraftingMenu : IDisposable
     private readonly TMP_FontAsset font;
     private readonly MenuStyle style;
     private readonly RectTransform tabs, content, filters;
-    private readonly CanvasGroup tabsGroup;
+    private readonly CanvasGroup tabsGroup, contentGroup;
     private readonly Input search;
     private readonly RectTransform choices;
     private readonly ScrollRect recipeScroll;
@@ -35,6 +35,9 @@ internal sealed class CraftingMenu : IDisposable
     private readonly Button categoryButton;
     private readonly CharacterPage sheet;
     private readonly PlayersPage playersPage;
+    private readonly LorePage lore;
+    private readonly SkillsPage skills;
+    private readonly AchievementsPage achievements;
     private readonly InlinePage[] pages;
     private readonly RecipeCard card;
     private readonly CraftingLayout layout;
@@ -66,6 +69,8 @@ internal sealed class CraftingMenu : IDisposable
         var craft = gui.m_crafting;
         content = ItemUi.Rect(craft.parent, "NewUI_InventoryPage");
         new MenuRect(craft).ApplyTo(content);
+        contentGroup = content.gameObject.AddComponent<CanvasGroup>();
+        contentGroup.ignoreParentGroups = true;
         content.SetSiblingIndex(craft.GetSiblingIndex() + 1);
         var backdrop = ItemUi.Image(content, "Background", art["panel"]);
         backdrop.raycastTarget = true;
@@ -82,13 +87,11 @@ internal sealed class CraftingMenu : IDisposable
         sheet = new CharacterPage(body, art, font);
         playersPage = new PlayersPage(body, gui, players, art, font);
         pages = new InlinePage[7];
-        pages[(int)Page.Skills] = new InlinePage(gui.m_skillsDialog.transform, body, style, PageTitle(Page.Skills));
-        pages[(int)Page.Lore] = new InlinePage(gui.m_textsDialog.transform, body, style, PageTitle(Page.Lore),
-            MenuStyle.Translate("Valheim compendium", "Компендиум Valheim"), MenuStyle.Translate("Texts", "Тексты"));
+        skills = new SkillsPage(body, art, font);
+        lore = new LorePage(body, gui.m_textsDialog, art, font);
         pages[(int)Page.Trophies] = new InlinePage(gui.m_trophiesPanel.transform, body, style, PageTitle(Page.Trophies));
         if (gui.m_achievementsPanel)
-            pages[(int)Page.Achievements] = new InlinePage(gui.m_achievementsPanel.transform, body, style,
-                PageTitle(Page.Achievements));
+            achievements = new AchievementsPage(body, gui, art, font);
 
         // Preserve the real PvP toggle and its native restrictions.
         if (gui.m_pvp) sheet.AttachPvp(gui.m_pvp, style, art, font);
@@ -257,10 +260,10 @@ internal sealed class CraftingMenu : IDisposable
 
         switch (selected)
         {
-            case Page.Skills: Gui.OnOpenSkills(); break;
-            case Page.Lore: Gui.OnOpenTexts(); break;
+            case Page.Skills: skills.Open(player); break;
+            case Page.Lore: lore.Open(player); break;
             case Page.Trophies: Gui.OnOpenTrophies(); break;
-            case Page.Achievements: Gui.OnOpenAchievements(); break;
+            case Page.Achievements: achievements?.Open(player); break;
         }
         pages[(int)selected]?.Fit();
     }
@@ -269,10 +272,10 @@ internal sealed class CraftingMenu : IDisposable
     {
         switch (selected)
         {
-            case Page.Skills: Gui.m_skillsDialog.gameObject.SetActive(false); break;
-            case Page.Lore: Gui.m_textsDialog.gameObject.SetActive(false); break;
+            case Page.Skills: skills.Root.gameObject.SetActive(false); break;
+            case Page.Lore: lore.Root.gameObject.SetActive(false); break;
             case Page.Trophies: Gui.OnCloseTrophies(); break;
-            case Page.Achievements: Gui.OnCloseAchievements(); break;
+            case Page.Achievements: achievements?.Close(); break;
         }
     }
 
@@ -292,6 +295,7 @@ internal sealed class CraftingMenu : IDisposable
         }
         tabsGroup.interactable = tabsGroup.blocksRaycasts = !Menu.IsVisible() && !Console.IsVisible() &&
             !Gui.m_variantDialog.gameObject.activeSelf && !Gui.m_splitDialog.IsActive;
+        contentGroup.interactable = contentGroup.blocksRaycasts = tabsGroup.interactable;
         if (!wasOpen)
         {
             wasOpen = true;
@@ -302,6 +306,9 @@ internal sealed class CraftingMenu : IDisposable
         var page = pages[(int)selected];
         if (page != null && !page.Active) Open(Page.Craft);
         else page?.Fit();
+        if (selected == Page.Lore) lore.Refresh();
+        if (selected == Page.Skills) skills.Refresh();
+        if (selected == Page.Achievements) achievements?.Refresh();
         sheet.Refresh(player);
         playersPage.Refresh();
 
@@ -437,6 +444,7 @@ internal sealed class CraftingMenu : IDisposable
             RecipeBaseHeight(Gui) = recipeBaseHeight;
             if (Gui.m_uiGroups.Length > 2 && Gui.m_uiGroups[2]) Gui.m_uiGroups[2].m_defaultElement = originalDefault;
         }
+        achievements?.Dispose();
         card?.Dispose();
         style.Dispose();
         ItemUi.Destroy(tabs);
