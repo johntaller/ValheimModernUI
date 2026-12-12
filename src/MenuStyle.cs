@@ -200,7 +200,7 @@ internal sealed class MenuStyle : IDisposable
         var label = ItemUi.Text(parent, name, font, size, color);
         label.text = value;
         label.alignment = alignment;
-        label.overflowMode = TextOverflowModes.Ellipsis;
+        label.overflowMode = HudStyle.ClippedText(label);
         return label;
     }
 
