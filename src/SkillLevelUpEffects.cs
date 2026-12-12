@@ -60,13 +60,16 @@ internal static class SkillLevelUpEffects
         void Damage(string english = "Average damage", string russian = "Средний урон") =>
             Change(english, russian, AverageDamage(0), AverageDamage(before), AverageDamage(after));
 
-        void BonusYield(string russian)
+        void Chance(string english, string russian, float maxChance)
         {
-            float maxChance = inventory ? inventory.m_craftBonusChance : 0;
             if (maxChance <= 0) return;
-            Numbers(MenuStyle.Translate("Bonus yield chance", russian), (after - before) * maxChance * 100,
-                after * maxChance * 100, totalOnly ? "%" : MenuStyle.Translate(" pp", " п. п."));
+            string Percent(float factor) => (factor * maxChance * 100).ToString("0.##", culture) + "%";
+            string values = totalOnly ? Percent(after) : Percent(before) + " → " + Percent(after);
+            lines.Add(MenuStyle.Translate(english, russian) + $"  <nobr><color=#E1BB74>{values}</color></nobr>");
         }
+
+        void BonusYield(string russian) =>
+            Chance("Bonus yield chance", russian, inventory ? inventory.m_craftBonusChance : 0);
 
         void ToolWear(string prefab, string english, string russian)
         {
@@ -102,7 +105,9 @@ internal static class SkillLevelUpEffects
                 Linear("Health cost", "Расход здоровья", 1 - 0.33f);
                 Damage("Average spell damage", "Средний урон заклинаний");
                 Effect("Stronger summons", "Сильнее призванные существа");
-                Effect("Wards absorb more damage", "Щиты поглощают больше урона");
+                if (ObjectDB.instance?.GetStatusEffect("StaffShield".GetStableHashCode()) is SE_Shield shield)
+                    Numbers(MenuStyle.Translate("Barrier absorption", "Поглощение урона барьером"),
+                        (level - previousLevel) * shield.m_absorbDamagePerSkillLevel, level * shield.m_absorbDamagePerSkillLevel, "");
                 break;
             case Blocking:
                 Linear("Block power", "Сила блока", 1.5f);
@@ -121,7 +126,9 @@ internal static class SkillLevelUpEffects
             case Sneak:
                 Change("Sneaking stamina drain", "Расход выносливости при скрытности", 1,
                     1 - 0.75f * Mathf.Sqrt(before), 1 - 0.75f * Mathf.Sqrt(after));
-                Effect("Harder to detect while sneaking", "Сложнее обнаружить в скрытности");
+                // Player.UpdateStealth scales the sight range used by BaseAI.CanSeeTarget.
+                Linear("Sight range in darkness", "Дальность обнаружения в темноте", 0.2f, 0.5f);
+                Linear("Sight range in bright light", "Дальность обнаружения на свету", 0.6f);
                 break;
             case Swim:
                 if (player)
@@ -133,9 +140,15 @@ internal static class SkillLevelUpEffects
                 Linear("Mount stamina drain", "Расход выносливости скакуна", 0.5f);
                 break;
             case Fishing:
-                Effect("Faster reeling", "Быстрее подмотка лески");
-                Effect("Less stamina to reel in", "Меньше выносливости на подмотку");
-                Effect("Less stamina while a fish is hooked", "Меньше выносливости на удержание рыбы");
+                var bobber = ObjectDB.instance?.GetItemPrefab("FishingRod")?.GetComponent<ItemDrop>()?
+                    .m_itemData.m_shared.m_attack.m_attackProjectile?.GetComponent<FishingFloat>();
+                if (bobber)
+                {
+                    Linear("Reel speed", "Скорость подмотки", bobber.m_pullLineSpeedMaxSkill, bobber.m_pullLineSpeed);
+                    Linear("Reeling stamina cost", "Выносливость на подмотку", bobber.m_pullStaminaUseMaxSkillMultiplier);
+                    Linear("Stamina drain while hooked", "Выносливость на удержание рыбы",
+                        bobber.m_hookedStaminaPerSecMaxSkill, bobber.m_hookedStaminaPerSec);
+                }
                 break;
             case Cooking:
                 BonusYield("Шанс получить больше еды");
@@ -149,7 +162,9 @@ internal static class SkillLevelUpEffects
                 BonusYield("Шанс изготовить больше");
                 break;
             case Farming:
-                Effect("Better chance of extra crops", "Выше шанс дополнительного урожая");
+                var crop = ZNetScene.instance?.GetPrefab("Pickable_Carrot")?.GetComponent<Pickable>();
+                if (crop && crop.m_pickRaiseSkill == Farming)
+                    Chance("Extra yield (carrot)", "Дополнительный урожай (морковь)", crop.m_maxLevelBonusChance);
                 Effect("Larger harvest radius", "Больше радиус сбора урожая");
                 Linear("Cultivating stamina cost", "Выносливость при обработке почвы", 0.5f);
                 ToolWear("Cultivator", "Cultivator wear", "Износ культиватора");
