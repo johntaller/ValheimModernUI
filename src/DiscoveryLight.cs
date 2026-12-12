@@ -18,7 +18,7 @@ internal sealed class DiscoveryLight : MaskableGraphic
         if (wave) HudStyle.Center(rect, -13, 10, 400, 400);
         else
         {
-            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.right;
             rect.sizeDelta = new Vector2(650, 615);
         }
         return light;
@@ -45,7 +45,7 @@ internal sealed class DiscoveryLight : MaskableGraphic
     {
         mesh.Clear();
         var r = rectTransform.rect;
-        Vector2 origin = wave ? r.center : r.min;
+        Vector2 origin = wave ? r.center : new Vector2(r.xMax, r.yMin);
         Vector2 extent = wave ? r.size / 2 : r.size;
         if (wave)
         {
@@ -55,15 +55,16 @@ internal sealed class DiscoveryLight : MaskableGraphic
         }
         else
         {
-            Band(0, 0.46f, 0.33f, 0.18f);
-            Band(0.46f, 1, 0.18f, 0);
+            const float intensity = 0.7f;
+            Band(0, 0.46f, 0.33f * intensity, 0.18f * intensity);
+            Band(0.46f, 1, 0.18f * intensity, 0);
         }
 
         void Band(float inner, float outer, float a, float b)
         {
             for (int i = 0; i <= (wave ? 96 : 24); i++)
             {
-                float angle = i * Mathf.PI / 48;
+                float angle = (wave ? i : i + 24) * Mathf.PI / 48;
                 var dir = new Vector2(Mathf.Cos(angle) * extent.x, Mathf.Sin(angle) * extent.y);
                 int n = mesh.currentVertCount;
                 mesh.AddVert(origin + inner * dir, new Color(1, 0.65f, 0.13f, a), Vector2.zero);

@@ -85,12 +85,12 @@ internal sealed class NotificationHud : IDisposable
         // crosshair and stop above the highest message, so the two never cover each other.
         float messagesTop = Stack(messages, active, now, 0, bottom, 470, covered, hidden);
         Stack(pickups, gained, now, 0, -118, 232, covered, hidden, -1, messagesTop - root.rect.height * 0.5f + 6);
-        const float discoveryBottom = 240;
-        const float discoveryLeft = 98;
+        const float discoveryBottom = 24;
+        const float discoveryRight = -24;
         bool hideDiscoveries = covered || InventoryGui.IsVisible();
         bool hasBuildings = buildingDiscoveries.Exists(notice => notice.Expires > now && (!hidden || notice.Force));
-        float itemsTop = Stack(items, itemDiscoveries, now, discoveryLeft + (hasBuildings ? column + 12 : 0), discoveryBottom, column, hideDiscoveries, hidden);
-        float buildingsTop = Stack(buildings, buildingDiscoveries, now, discoveryLeft, discoveryBottom, column, hideDiscoveries, hidden);
+        float itemsTop = Stack(items, itemDiscoveries, now, discoveryRight - (hasBuildings ? column + 12 : 0), discoveryBottom, column, hideDiscoveries, hidden);
+        float buildingsTop = Stack(buildings, buildingDiscoveries, now, discoveryRight, discoveryBottom, column, hideDiscoveries, hidden);
         bool showGlow = Mathf.Max(itemsTop, buildingsTop) > discoveryBottom;
         if (glow.gameObject.activeSelf != showGlow) glow.gameObject.SetActive(showGlow);
         bool death = deathNotice != null && now < deathNotice.Expires;
@@ -249,7 +249,7 @@ internal sealed class NotificationHud : IDisposable
             var card = pickup ? HudStyle.Shadow(parent, art, 0.92f) : ItemUi.Image(parent, kind.ToString(), art["item-card"]);
             rect = card.rectTransform;
             discovery = kind is Kind.Item or Kind.Building;
-            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(discovery ? 0 : 0.5f, pickup ? 0.5f : 0);
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(discovery ? 1 : 0.5f, pickup ? 0.5f : 0);
             group = card.gameObject.AddComponent<CanvasGroup>();
             group.blocksRaycasts = false;
             icon = ItemUi.Image(rect, "Icon");
