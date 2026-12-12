@@ -115,8 +115,9 @@ public sealed class LocalTest : BaseUnityPlugin
                 CheckInventory();
                 return;
             }
-            if (players.Count == 2 && players.Exists(p => p.m_name == HostName) &&
-                players.Exists(p => p.m_name == ClientName))
+            // The server lists peers during world loading, before they can publish a card.
+            if (players.Count == 2 && players.Exists(p => p.m_name == HostName && !p.m_characterID.IsNone()) &&
+                players.Exists(p => p.m_name == ClientName && !p.m_characterID.IsNone()))
             {
                 // Allow the initial zone loads to settle before shutting down.
                 if (bothSince == 0) bothSince = Time.unscaledTime;
