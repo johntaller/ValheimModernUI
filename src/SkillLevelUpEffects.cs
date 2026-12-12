@@ -22,11 +22,6 @@ internal static class SkillLevelUpEffects
         var culture = Localization.instance.GetSelectedLanguage() == "Russian"
             ? CultureInfo.GetCultureInfo("ru-RU") : CultureInfo.CurrentCulture;
 
-        void Effect(string english, string russian)
-        {
-            if (!totalOnly || level > 0) lines.Add(MenuStyle.Translate(english, russian));
-        }
-
         string Signed(float value, string unit)
         {
             if (totalOnly && value == 0) return "0" + unit;
@@ -104,14 +99,17 @@ internal static class SkillLevelUpEffects
                 Linear("Eitr cost", "Расход эйтра", 1 - 0.33f);
                 Linear("Health cost", "Расход здоровья", 1 - 0.33f);
                 Damage("Average spell damage", "Средний урон заклинаний");
-                Effect("Stronger summons", "Сильнее призванные существа");
-                if (ObjectDB.instance?.GetStatusEffect("StaffShield".GetStableHashCode()) is SE_Shield shield)
+                // SpawnAbility writes 1 + level * 0.02 to the summon’s random skill factor.
+                Linear("Summon damage", "Урон призванных существ", 3);
+                if (ObjectDB.instance?.GetStatusEffect("Staff_shield".GetStableHashCode()) is SE_Shield shield)
                     Numbers(MenuStyle.Translate("Barrier absorption", "Поглощение урона барьером"),
                         (level - previousLevel) * shield.m_absorbDamagePerSkillLevel, level * shield.m_absorbDamagePerSkillLevel, "");
                 break;
             case Blocking:
                 Linear("Block power", "Сила блока", 1.5f);
-                Effect("Less stamina for normal blocks", "Меньше выносливости на обычный блок");
+                // Before the cap, ordinary blocks cost stamina in proportion to absorbed damage / block power.
+                Change("Stamina per damage blocked (uncapped)", "Расход на блок за ед. урона до лимита", 1,
+                    1 / (1 + 0.5f * before), 1 / (1 + 0.5f * after));
                 break;
             case Run:
                 Linear("Run speed", "Скорость бега", 1.25f);
@@ -140,8 +138,7 @@ internal static class SkillLevelUpEffects
                 Linear("Mount stamina drain", "Расход выносливости скакуна", 0.5f);
                 break;
             case Fishing:
-                var bobber = ObjectDB.instance?.GetItemPrefab("FishingRod")?.GetComponent<ItemDrop>()?
-                    .m_itemData.m_shared.m_attack.m_attackProjectile?.GetComponent<FishingFloat>();
+                var bobber = ZNetScene.instance?.GetPrefab("FishingRodFloat")?.GetComponent<FishingFloat>();
                 if (bobber)
                 {
                     Linear("Reel speed", "Скорость подмотки", bobber.m_pullLineSpeedMaxSkill, bobber.m_pullLineSpeed);
@@ -165,7 +162,9 @@ internal static class SkillLevelUpEffects
                 var crop = ZNetScene.instance?.GetPrefab("Pickable_Carrot")?.GetComponent<Pickable>();
                 if (crop && crop.m_pickRaiseSkill == Farming)
                     Chance("Extra yield (carrot)", "Дополнительный урожай (морковь)", crop.m_maxLevelBonusChance);
-                Effect("Larger harvest radius", "Больше радиус сбора урожая");
+                var scythe = ObjectDB.instance?.GetItemPrefab("Scythe")?.GetComponent<ItemDrop>()?.m_itemData.m_shared.m_attack;
+                if (scythe != null && scythe.m_harvest)
+                    Linear("Harvest radius", "Радиус сбора урожая", scythe.m_harvestRadiusMaxLevel, scythe.m_harvestRadius);
                 Linear("Cultivating stamina cost", "Выносливость при обработке почвы", 0.5f);
                 ToolWear("Cultivator", "Cultivator wear", "Износ культиватора");
                 break;
