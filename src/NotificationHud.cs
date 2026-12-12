@@ -14,6 +14,7 @@ internal sealed class NotificationHud : IDisposable
     private static readonly System.Reflection.FieldInfo Unlocks = AccessTools.Field(typeof(MessageHud), "m_unlockMessages");
     private static readonly System.Reflection.FieldInfo Biome = AccessTools.Field(typeof(MessageHud), "m_biomeMsgInstance");
     private readonly RectTransform root;
+    private readonly DiscoveryLight glow;
     private readonly SkillLevelUpCard skill;
     private readonly ScreenAnnouncement announcement;
     private readonly Toast[] messages, pickups, items, buildings;
@@ -28,6 +29,7 @@ internal sealed class NotificationHud : IDisposable
     {
         root = ItemUi.Rect(parent, "Notifications");
         ItemUi.Stretch(root, Vector2.zero, Vector2.zero);
+        glow = DiscoveryLight.Create(root, false);
         announcement = new ScreenAnnouncement(root, art, font);
         skill = new SkillLevelUpCard(root, art, font);
         messages = CreateToasts(Kind.General, MaxMessages, art, font);
@@ -76,17 +78,21 @@ internal sealed class NotificationHud : IDisposable
         float now = Time.unscaledTime;
         bool hidden = Hud.IsUserHidden();
         float width = root.rect.width;
-        float column = Mathf.Clamp((width - 40) / 2, 110, 254);
+        float column = Mathf.Clamp((width - 60) / 2, 110, 254);
         const float bottom = 211;
         skill.Show(!covered && !hidden ? skillNotice : null, now, width);
         // Messages rise from the bottom; pickups hang below the action name under the
         // crosshair and stop above the highest message, so the two never cover each other.
         float messagesTop = Stack(messages, active, now, 0, bottom, 470, covered, hidden);
         Stack(pickups, gained, now, 0, -118, 232, covered, hidden, -1, messagesTop - root.rect.height * 0.5f + 6);
-        const float discoveryBottom = 24;
+        const float discoveryBottom = 240;
+        const float discoveryLeft = 98;
+        bool hideDiscoveries = covered || InventoryGui.IsVisible();
         bool hasBuildings = buildingDiscoveries.Exists(notice => notice.Expires > now && (!hidden || notice.Force));
-        Stack(items, itemDiscoveries, now, -24 - (hasBuildings ? column + 12 : 0), discoveryBottom, column, covered, hidden);
-        Stack(buildings, buildingDiscoveries, now, -24, discoveryBottom, column, covered, hidden);
+        float itemsTop = Stack(items, itemDiscoveries, now, discoveryLeft + (hasBuildings ? column + 12 : 0), discoveryBottom, column, hideDiscoveries, hidden);
+        float buildingsTop = Stack(buildings, buildingDiscoveries, now, discoveryLeft, discoveryBottom, column, hideDiscoveries, hidden);
+        bool showGlow = Mathf.Max(itemsTop, buildingsTop) > discoveryBottom;
+        if (glow.gameObject.activeSelf != showGlow) glow.gameObject.SetActive(showGlow);
         bool death = deathNotice != null && now < deathNotice.Expires;
         announcement.Show(death ? deathNotice : !covered && !hidden ? biomeNotice : null, now);
     }
@@ -235,13 +241,15 @@ internal sealed class NotificationHud : IDisposable
         private Notice current;
         private float width, height;
 
+        private readonly bool discovery;
+
         internal Toast(RectTransform parent, Artwork art, TMP_FontAsset font, Kind kind)
         {
             pickup = kind == Kind.Pickup;
             var card = pickup ? HudStyle.Shadow(parent, art, 0.92f) : ItemUi.Image(parent, kind.ToString(), art["item-card"]);
             rect = card.rectTransform;
-            bool discovery = kind is Kind.Item or Kind.Building;
-            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(discovery ? 1 : 0.5f, pickup ? 0.5f : 0);
+            discovery = kind is Kind.Item or Kind.Building;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(discovery ? 0 : 0.5f, pickup ? 0.5f : 0);
             group = card.gameObject.AddComponent<CanvasGroup>();
             group.blocksRaycasts = false;
             icon = ItemUi.Image(rect, "Icon");
@@ -282,7 +290,7 @@ internal sealed class NotificationHud : IDisposable
                 float main = Mathf.Min(42, Mathf.Ceil(title.GetPreferredValues(title.text, textWidth, Mathf.Infinity).y));
                 float secondary = hasSubtitle ? Mathf.Min(36, Mathf.Ceil(subtitle.GetPreferredValues(notice.Subtitle, textWidth, Mathf.Infinity).y)) : 0;
                 float measured = Mathf.Max(title.GetPreferredValues(title.text).x, subtitle.GetPreferredValues(notice.Subtitle).x);
-                float cardWidth = Mathf.Clamp(Mathf.Ceil(measured + left + 14), Mathf.Min(142, width), width);
+                float cardWidth = discovery ? width : Mathf.Clamp(Mathf.Ceil(measured + left + 14), Mathf.Min(142, width), width);
                 height = Mathf.Max(pickup ? 27 : 35, main + secondary + (hasSubtitle ? 16 : 8));
                 float margin = pickup ? 16 : 0;
                 rect.sizeDelta = new Vector2(cardWidth + margin * 2, height + margin * 2);
@@ -337,6 +345,8 @@ internal static class NativeMessagePatch
     {
         if (!Enabled || string.IsNullOrEmpty(text) || Hud.IsUserHidden() && !showDespiteHiddenHUD) return;
         if (type != MessageHud.MessageType.TopLeft && type != MessageHud.MessageType.Center || RestHud.IsStatusMessage(text)) return;
+        // QueueUnlockMsg already wrote each discovery to the log. Skip only the summary toast.
+        if (text.EndsWith(" $inventory_logs_new", StringComparison.Ordinal)) return;
         if (text == "$msg_youdied" || text == "$msg_softdeath") return;
         const string skillPrefix = "$msg_skillup ";
         if (text.StartsWith(skillPrefix, StringComparison.Ordinal))

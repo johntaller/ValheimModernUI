@@ -15,6 +15,15 @@ internal static class NewDiscoveries
     private static string stored;
     internal static int Revision { get; private set; }
 
+    internal static IEnumerable<string> Unread
+    {
+        get
+        {
+            Sync();
+            return unread;
+        }
+    }
+
     internal static int Count
     {
         get
@@ -62,6 +71,15 @@ internal static class NewDiscoveries
         if (player != Player.m_localPlayer) return;
         Sync();
         if (Add(id)) Save();
+    }
+
+    internal static void ReadSection(HashSet<string> ids)
+    {
+        Sync();
+        if (unread.RemoveWhere(ids.Contains) == 0) return;
+        foreach (var id in ids)
+            if (id.StartsWith("item:", StringComparison.Ordinal)) itemIds.Remove(id.Substring(5));
+        Save();
     }
 
     internal static void Read(string id)

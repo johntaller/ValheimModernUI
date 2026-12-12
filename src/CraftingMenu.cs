@@ -97,7 +97,7 @@ internal sealed class CraftingMenu : IDisposable
         sheet = new CharacterPage(body, art, font);
         playersPage = new PlayersPage(body, gui, players, art, font);
         skills = new SkillsPage(body, art, font);
-        lore = new LorePage(body, gui.m_textsDialog, art, font);
+        lore = new LorePage(body, gui.m_textsDialog, art, font, style);
         trophies = new TrophiesPage(body, art, font);
         if (gui.m_achievementsPanel)
             achievements = new AchievementsPage(body, gui, art, font);
@@ -304,7 +304,7 @@ internal sealed class CraftingMenu : IDisposable
         rect.anchoredPosition = new Vector2(-36, -30);
         rect.sizeDelta = new Vector2(40, 40);
         var button = rect.gameObject.AddComponent<Button>();
-        UIKitButton.Simple(button, art, art.UiKit("icon-" + icon), 0.52f);
+        UIKitButton.Simple(button, art, art.UiKit("icon-" + icon), 0.468f).IconSlot.color = new Color32(190, 160, 115, 255);
         style.Claim(button.targetGraphic);
         if (Gui.m_repairButton && Gui.m_repairButton.TryGetComponent<UITooltip>(out var source))
         {

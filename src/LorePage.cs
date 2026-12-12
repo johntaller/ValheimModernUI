@@ -44,6 +44,13 @@ internal sealed class LorePage
     private readonly TextMeshProUGUI heading, body;
     private int revision;
     private readonly Image illustration;
+    private readonly HashSet<string> materialIds = new(StringComparer.Ordinal);
+    private ObjectDB catalog;
+    private readonly Button markRead;
+    private readonly TMP_Text[] labels = new TMP_Text[4];
+    private readonly GoldFrame[] frames = new GoldFrame[4];
+    private readonly HudSparks[] sparks = new HudSparks[4];
+    private readonly HashSet<string>[] unseen = new HashSet<string>[4];
     private readonly Button[] sections = new Button[4];
     private readonly List<Image> rowButtons = new();
     private readonly List<Entry> entries = new();
@@ -54,7 +61,7 @@ internal sealed class LorePage
     private float readerWidth;
     internal readonly RectTransform Root;
 
-    internal LorePage(Transform parent, TextsDialog native, Artwork art, TMP_FontAsset font)
+    internal LorePage(Transform parent, TextsDialog native, Artwork art, TMP_FontAsset font, MenuStyle style)
     {
         this.native = native;
         this.art = art;
@@ -67,11 +74,27 @@ internal sealed class LorePage
         for (int i = 0; i < sections.Length; i++)
         {
             var value = (Section)i;
-            sections[i] = MenuStyle.Button(tabs, art, font, Title(value), () => SelectSection(value), out _, 15);
+            sections[i] = MenuStyle.Button(tabs, art, font, Title(value), () => SelectSection(value), out var label, 15);
+            labels[i] = label;
+            label.richText = true;
+            unseen[i] = new HashSet<string>(StringComparer.Ordinal);
+            frames[i] = GoldFrame.Create(sections[i].transform, true);
+            sparks[i] = HudSparks.Create(sections[i].transform, "KnowledgeSparks", 100, 34, 24);
         }
 
-        index = new JournalScroll(JournalUi.Split(Root, "IndexColumn", 0, 0.43f, 42), art, "LoreIndex");
-        var pane = JournalUi.Split(Root, "ReaderColumn", 0.43f, 1, 42);
+        var columns = ItemUi.Rect(Root, "Columns");
+        ItemUi.Stretch(columns, new Vector2(0, 43), Vector2.zero);
+        var action = ItemUi.Rect(Root, "MarkSectionRead");
+        action.anchorMin = action.anchorMax = action.pivot = new Vector2(0.5f, 0);
+        action.sizeDelta = new Vector2(220, 36);
+        markRead = action.gameObject.AddComponent<Button>();
+        var caption = MenuStyle.Label(action, "Label", HudStyle.BrandFont(font),
+            MenuStyle.Translate("Mark as read", "Отметить просмотренным"), 16, ItemUi.Ink, TextAlignmentOptions.Center);
+        UIKitButton.Long(markRead, art, caption);
+        style.Claim(markRead.targetGraphic);
+        markRead.onClick.AddListener(() => NewDiscoveries.ReadSection(unseen[(int)section]));
+        index = new JournalScroll(JournalUi.Split(columns, "IndexColumn", 0, 0.43f, 42), art, "LoreIndex");
+        var pane = JournalUi.Split(columns, "ReaderColumn", 0.43f, 1, 42);
         var plate = ItemUi.Image(pane, "ReaderPlate", art["slot"]);
         ItemUi.Stretch(plate.rectTransform, new Vector2(4, 0), Vector2.zero);
         reader = new JournalScroll(pane, art, "LoreReader");
@@ -101,10 +124,13 @@ internal sealed class LorePage
     {
         if (revision != NewDiscoveries.Revision)
         {
-            revision = NewDiscoveries.Revision;
+            UpdateCounts();
             foreach (var e in entries)
                 if (e.Highlight && !NewDiscoveries.Has(e.Id)) e.Highlight.gameObject.SetActive(false);
         }
+        for (int i = 0; i < sections.Length; i++)
+            if (unseen[i].Count > 0)
+                sparks[i].Animate(Time.unscaledTime, ItemUi.Accent, frames[i].rectTransform.rect.width * 0.43f, 12);
         if (readerWidth != reader.Content.rect.width) LayoutReader(false);
     }
 
@@ -122,7 +148,7 @@ internal sealed class LorePage
         else PopulateDiscoveries();
         for (int i = 0; i < sections.Length; i++)
             ((Image)sections[i].targetGraphic).sprite = art[i == (int)section ? "selected" : "button"];
-        revision = NewDiscoveries.Revision;
+        UpdateCounts();
         JournalUi.Clear(index.Content);
         rowButtons.Clear();
         for (int i = 0; i < entries.Count; i++)
@@ -150,16 +176,41 @@ internal sealed class LorePage
 
     private void PopulateTexts()
     {
-        ReadTexts(native);
-        int i = 0;
-        foreach (object text in (IList)NativeTexts.GetValue(native))
+        foreach (var pair in player.GetKnownTexts())
+            entries.Add(new Entry("text:" + pair.Key, JournalUi.Local(pair.Key.Replace("\u0016", "")),
+                JournalUi.Local(pair.Value.Replace("\u0016", "")), null, true));
+        entries.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Title, b.Title));
+    }
+
+    private void UpdateCounts()
+    {
+        foreach (var group in unseen) group.Clear();
+        var db = ObjectDB.instance;
+        if (db && db != catalog)
         {
-            string topic = JournalUi.Local((string)NativeTopic.GetValue(text));
-            if (topic == JournalUi.Local("$inventory_logs") || topic == JournalUi.Local("$inventory_activeeffects")
-                || topic == JournalUi.Local("$inventory_stats")) continue;
-            entries.Add(new Entry("text:" + i++ + ":" + topic, topic,
-                JournalUi.Local((string)NativeBody.GetValue(text)), null, true));
+            catalog = db;
+            materialIds.Clear();
+            foreach (var prefab in db.m_items)
+                if (prefab && prefab.TryGetComponent<ItemDrop>(out var drop)
+                    && drop.m_itemData.m_shared.m_itemType == ItemDrop.ItemData.ItemType.Material)
+                    materialIds.Add("item:" + drop.m_itemData.m_shared.m_name);
         }
+        foreach (var id in NewDiscoveries.Unread)
+        {
+            var group = id.StartsWith("text:", StringComparison.Ordinal) ? Section.Texts
+                : id.StartsWith("building:", StringComparison.Ordinal) ? Section.Building
+                : materialIds.Contains(id) ? Section.Materials : Section.Items;
+            unseen[(int)group].Add(id);
+        }
+        revision = NewDiscoveries.Revision;
+        for (int i = 0; i < sections.Length; i++)
+        {
+            int count = unseen[i].Count;
+            labels[i].text = Title((Section)i) + (count > 0 ? $" <color=#FFCC62>{count}</color>" : "");
+            frames[i].gameObject.SetActive(count > 0);
+            sparks[i].gameObject.SetActive(count > 0);
+        }
+        markRead.interactable = unseen[(int)section].Count > 0;
     }
 
     internal string ReadReport(string token)
@@ -224,12 +275,7 @@ internal sealed class LorePage
     private void SelectEntry(int row)
     {
         Show(row);
-        var entry = entries[row];
-        if (!entry.Highlight) return;
-        // An item used up or deposited before its first hover can still be acknowledged here.
-        if (entry.Id.StartsWith("item:", StringComparison.Ordinal) &&
-            player.GetInventory().CountItems(entry.Id.Substring(5)) > 0) return;
-        NewDiscoveries.Read(entry.Id);
+        NewDiscoveries.Read(entries[row].Id);
     }
 
     private void Show(int row)
@@ -300,6 +346,18 @@ internal static class LoreDiscoveries
         int offset = Mathf.Max(0, values.Length - HistoryLimit + 1);
         string previous = string.Join("|", values, offset, values.Length - offset);
         player.AddUniqueKeyValue(SaveKey, previous.Length == 0 ? encoded : previous + "|" + encoded);
+    }
+
+    [HarmonyPatch(typeof(Player), nameof(Player.AddKnownText))]
+    private static class TextDiscovery
+    {
+        private static void Prefix(Dictionary<string, string> ___m_knownTexts, out int __state) =>
+            __state = ___m_knownTexts.Count;
+
+        private static void Postfix(Player __instance, string __0, Dictionary<string, string> ___m_knownTexts, int __state)
+        {
+            if (___m_knownTexts.Count > __state) NewDiscoveries.Record(__instance, "text:" + __0);
+        }
     }
 
     [HarmonyPatch(typeof(Player), nameof(Player.AddKnownItem))]

@@ -88,6 +88,8 @@ internal sealed class ItemTooltip
 
     internal static UITooltip Current => CurrentField?.GetValue(null) as UITooltip;
 
+    internal bool Showing(ItemDrop.ItemData item) => item != null && item == lastItem && card.gameObject.activeInHierarchy;
+
     internal void Refresh(UITooltip owner, RectTransform slot, ItemDrop.ItemData item)
     {
         var popup = PopupField?.GetValue(null) as GameObject;

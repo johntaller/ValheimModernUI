@@ -74,6 +74,8 @@ internal sealed class MapHud : IDisposable
     private string lastAuthor, lastAuthorPrefix;
     private float authorWidth;
     private readonly RectTransform notice;
+    private readonly DiscoveryLight wave;
+    private int previousCount;
     private readonly Image menuIcon;
     private readonly TMP_Text noticeKey, noticeCount;
     private float nextKey;
@@ -166,6 +168,7 @@ internal sealed class MapHud : IDisposable
         notice.anchorMin = notice.anchorMax = notice.pivot = Vector2.one;
         notice.sizeDelta = new Vector2(66, 52);
         notice.anchoredPosition = new Vector2(-9, -6);
+        wave = DiscoveryLight.Create(notice, true);
         var shadow = HudStyle.Shadow(notice, art, 0.95f);
         ItemUi.Stretch(shadow.rectTransform, new Vector2(-24, -18), new Vector2(24, 18));
         menuIcon = ItemUi.Image(notice, "MenuBars", art.UiKit("icon-menu"));
@@ -211,6 +214,8 @@ internal sealed class MapHud : IDisposable
         if (!visible) return;
 
         int count = NewDiscoveries.Count;
+        if (count > previousCount) wave.Restart();
+        previousCount = count;
         bool showNotice = mapVisible && count > 0;
         if (notice.gameObject.activeSelf != showNotice) notice.gameObject.SetActive(showNotice);
         if (showNotice)
@@ -229,6 +234,8 @@ internal sealed class MapHud : IDisposable
         if (size != lastSize)
         {
             area.sizeDelta = new Vector2(size, size);
+            // Icon centre is 55 units from the edge, map starts at 24. Allow 24 beyond it.
+            wave.rectTransform.sizeDelta = Vector2.one * (2 * (size - 7));
             caption.sizeDelta = new Vector2(size, 48);
             LayoutRing(size);
             ItemUi.TopLeft(biome.rectTransform, 24, 1, size - 48, 27);

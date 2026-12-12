@@ -555,9 +555,9 @@ internal sealed class ItemInterface : IDisposable
 
             if (ZInput.IsExclusiveGamepadActive() || ZInput.IsTouchActive())
             {
-                if (hoverItem != null && hover && cells.TryGetValue(hover, out var focused) && focused.Grid == Gui.m_playerGrid)
-                    NewDiscoveries.Hover(hoverItem);
                 tooltip.Refresh(currentTooltip, hover ? (RectTransform)hover.transform : null, hoverItem);
+                if (tooltip.Showing(hoverItem) && hover && cells.TryGetValue(hover, out var focused) && focused.Grid == Gui.m_playerGrid)
+                    NewDiscoveries.Hover(hoverItem);
             }
             else RefreshPointerTooltip(hover);
         }
@@ -593,7 +593,6 @@ internal sealed class ItemInterface : IDisposable
                     hits.Clear();
                     if (found && cells.TryGetValue(found, out var hovered))
                     {
-                        if (hovered.Grid == Gui.m_playerGrid) NewDiscoveries.Hover(hovered.Item);
                         InventorySlotLocks.TryToggle(Gui, hovered.Grid, found.Position);
                     }
                 }
@@ -608,7 +607,10 @@ internal sealed class ItemInterface : IDisposable
             bool ready = Time.unscaledTime - pointedAt >= 0.5f;
             if (ready && overHotbarLock) hotbarLock.ShowTooltip(tooltip);
             else if (ready && pointerCell && cells.TryGetValue(pointerCell, out var slot))
+            {
                 tooltip.RefreshPointer(pointerCell.m_tooltip, slot.Item);
+                if (slot.Grid == Gui.m_playerGrid && tooltip.Showing(slot.Item)) NewDiscoveries.Hover(slot.Item);
+            }
             else tooltip.Refresh(null, null, null);
         }
 
