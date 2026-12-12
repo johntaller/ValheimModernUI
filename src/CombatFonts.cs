@@ -1,6 +1,7 @@
 using System.Collections;
 using HarmonyLib;
 using TMPro;
+using UnityEngine;
 
 namespace ValheimNewUI;
 
@@ -23,8 +24,7 @@ internal static class CombatFonts
     {
         if (!__state || ___m_huds[__0] is not { } entry) return;
         if (Name?.GetValue(entry) is not TMP_Text label || !label) return;
-        label.font = HudStyle.BrandLight(label.font);
-        label.fontStyle &= ~FontStyles.Bold;
+        Apply(label);
         label.fontSize *= 0.9f;
         if (label.enableAutoSizing) label.fontSizeMax *= 0.9f;
     }
@@ -37,8 +37,38 @@ internal static class CombatFonts
         Apply(Number?.GetValue(___m_worldTexts[___m_worldTexts.Count - 1]) as TMP_Text);
     }
 
+    private static Material shadow;
+    private static TMP_FontAsset shadowFont;
+
     private static void Apply(TMP_Text text)
     {
-        if (text) text.font = HudStyle.BrandFont(text.font);
+        if (!text) return;
+        var font = HudStyle.BrandFont(text.font);
+        if (!font || !font.material) return;
+        text.font = font;
+        text.fontStyle &= ~FontStyles.Bold;
+        text.fontWeight = FontWeight.Regular;
+
+        // Share one shadow across floating labels without changing the tooltip material.
+        if (!shadow || shadowFont != font)
+        {
+            Release();
+            shadowFont = font;
+            shadow = new Material(font.material) { name = "ModernUI Combat Shadow" };
+            shadow.EnableKeyword("UNDERLAY_ON");
+            shadow.SetColor("_UnderlayColor", new Color(0, 0, 0, 0.9f));
+            shadow.SetFloat("_UnderlayOffsetX", 0.12f);
+            shadow.SetFloat("_UnderlayOffsetY", -0.45f);
+            shadow.SetFloat("_UnderlayDilate", 0.18f);
+            shadow.SetFloat("_UnderlaySoftness", 0.35f);
+        }
+        text.fontSharedMaterial = shadow;
+    }
+
+    internal static void Release()
+    {
+        if (shadow) Object.Destroy(shadow);
+        shadow = null;
+        shadowFont = null;
     }
 }
