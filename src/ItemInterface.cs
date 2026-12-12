@@ -236,7 +236,9 @@ internal sealed class ItemInterface : IDisposable
             binding.alignment = TextAlignmentOptions.TopLeft;
             // Rebound keys such as "Left Shift" shrink to the slot width.
             binding.textWrappingMode = TextWrappingModes.NoWrap;
-            binding.overflowMode = TextOverflowModes.Ellipsis;
+            // The stock Valheim font lacks U+2026. Preserve ellipsis on fonts that support it.
+            binding.overflowMode = font && font.HasCharacter('\u2026', true, false)
+                ? TextOverflowModes.Ellipsis : TextOverflowModes.Truncate;
             binding.enableAutoSizing = true;
             binding.fontSizeMin = 8;
             binding.fontSizeMax = binding.fontSize;
