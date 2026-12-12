@@ -24,20 +24,37 @@ internal sealed class UpdateRelease
 
     internal static UpdateRelease Find(IEnumerable<JToken> releases, string installed, string skipped)
     {
-        var current = Parse(installed);
-        if (current == null) return null;
-        VersionTag best = null;
-        foreach (var entry in releases)
+        var search = new Search(installed);
+        search.AddPage(releases);
+        return search.Result(skipped);
+    }
+
+    // Only the best version needs to survive the next network round trip.
+    internal sealed class Search
+    {
+        private readonly VersionTag current;
+        private VersionTag best;
+
+        internal Search(string installed) => current = Parse(installed);
+
+        internal void AddPage(IEnumerable<JToken> releases)
         {
-            if (entry is not JObject release || release["draft"] is not JValue { Value: false } ||
-                release["tag_name"] is not JValue { Value: string raw }) continue;
-            var tag = Parse(raw);
-            if (tag == null || (current.Pre.Length == 0 &&
-                (tag.Pre.Length != 0 || release["prerelease"] is not JValue { Value: false }))) continue;
-            if (best == null || Compare(tag, best) > 0) best = tag;
+            if (current == null) return;
+            foreach (var entry in releases)
+            {
+                if (entry is not JObject release || release["draft"] is not JValue { Value: false } ||
+                    release["tag_name"] is not JValue { Value: string raw }) continue;
+                var tag = Parse(raw);
+                if (tag == null || (current.Pre.Length == 0 &&
+                    (tag.Pre.Length != 0 || release["prerelease"] is not JValue { Value: false }))) continue;
+                if (best == null || Compare(tag, best) > 0) best = tag;
+            }
         }
-        if (best == null || Compare(best, current) <= 0 || best.Version == Parse(skipped)?.Version) return null;
-        return new UpdateRelease(best);
+
+        // A skipped latest version also suppresses older versions from other pages.
+        internal UpdateRelease Result(string skipped) =>
+            best == null || Compare(best, current) <= 0 || best.Version == Parse(skipped)?.Version
+                ? null : new UpdateRelease(best);
     }
 
     internal static string Normalize(string version) => Parse(version)?.Version;

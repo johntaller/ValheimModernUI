@@ -62,7 +62,7 @@ internal sealed class Compass
         pinName = ItemUi.Text(details, "PinName", displayFont, 22, ItemUi.Ink);
         pinName.richText = false;
         pinName.alignment = TextAlignmentOptions.Center;
-        pinName.overflowMode = TextOverflowModes.Ellipsis;
+        pinName.overflowMode = HudStyle.ClippedText(pinName);
         pinName.textWrappingMode = TextWrappingModes.NoWrap;
         ItemUi.TopLeft(pinName.rectTransform, 0, 2, 390, 25);
         pinDistance = ItemUi.Text(details, "Distance", font, 15, ItemUi.Accent);

@@ -276,7 +276,7 @@ internal sealed class SelectionMenus : IDisposable
             label.fontSizeMin = 11;
             label.fontSizeMax = 15;
             label.enableAutoSizing = true;
-            label.overflowMode = TextOverflowModes.Ellipsis;
+            label.overflowMode = HudStyle.ClippedText(label);
             style.Text(label, ItemUi.Ink, 15);
         }
 
@@ -361,7 +361,7 @@ internal sealed class SelectionMenus : IDisposable
         });
         label.alignment = TextAlignmentOptions.MidlineLeft;
         label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = TextOverflowModes.Ellipsis;
+        label.overflowMode = HudStyle.ClippedText(label);
     }
 
     private void HideLargeChrome(RectTransform panel, Transform replacement)
@@ -409,7 +409,7 @@ internal sealed class SelectionMenus : IDisposable
         });
         label.alignment = TextAlignmentOptions.Center;
         label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = TextOverflowModes.Ellipsis;
+        label.overflowMode = HudStyle.ClippedText(label);
     }
 
     private static bool IsHeading(TMP_Text label, string english, string key) => string.Equals(label.text, english,
