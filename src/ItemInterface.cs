@@ -10,7 +10,7 @@ namespace ValheimNewUI;
 
 internal sealed class ItemInterface : IDisposable
 {
-    private const int QuickSlots = 8;
+    internal const int QuickSlots = 8;
     private readonly HotkeyBar hotbar;
     private readonly RectTransform hotbarRoot;
     private readonly Artwork art;
@@ -121,8 +121,7 @@ internal sealed class ItemInterface : IDisposable
         {
             var slot = quickSlots[i];
             var input = open ? panel.GetQuickTarget(i) : null;
-            slot.Refresh(inventory?.GetItemAt(i, 0), player, bindings, input,
-                locks.IsLocked(inventory, new Vector2i(i, 0)));
+            slot.Refresh(inventory?.GetItemAt(i, 0), player, bindings, input, false);
         }
         if (sides)
         {
@@ -265,7 +264,7 @@ internal sealed class ItemInterface : IDisposable
             if (compact) cheated.fontSize = 15;
             quality = new ItemQualityBadge(Rect, art, font, null, icon);
             edge = MakeDurability(Rect);
-            slotLock = SlotLockBadge.Create(Rect, compact ? 0.8f : 1);
+            if (compact) slotLock = SlotLockBadge.Create(Rect, 0.8f);
         }
 
         internal void SetVisible(bool value)
@@ -280,7 +279,7 @@ internal sealed class ItemInterface : IDisposable
 
         internal void Refresh(ItemDrop.ItemData item, Player player, bool bindings, InventoryElement target, bool isLocked)
         {
-            slotLock.Show(isLocked);
+            if (slotLock) slotLock.Show(isLocked);
             binding.enabled = bindings;
             icon.enabled = item != null;
             if (item != lastItem)
@@ -333,6 +332,7 @@ internal sealed class ItemInterface : IDisposable
         private readonly Animator animator;
         private readonly Artwork art;
         private readonly TMP_FontAsset font;
+        private readonly HotbarLock hotbarLock;
         private readonly RectTransform root, rowHost, canvasRect, playerGridRoot;
         private readonly Vector3 gridScale;
         private readonly Vector2 restingPosition;
@@ -390,6 +390,7 @@ internal sealed class ItemInterface : IDisposable
             if (gui.m_container && containerGrid && gui.m_containerName)
                 storage = new StoragePanel(gui, art, font);
             rowHost = ItemUi.Rect(gui.m_inventoryRoot, "NewUI_QuickSlotInput");
+            hotbarLock = new HotbarLock(rowHost, gui, art);
             ItemUi.Stretch(rowHost, Vector2.zero, Vector2.zero);
             rowHost.gameObject.SetActive(false);
 
@@ -472,6 +473,7 @@ internal sealed class ItemInterface : IDisposable
                 rowHost.gameObject.SetActive(true);
             }
 
+            hotbarLock.Refresh(firstQuickSlot, actions.IsOpen);
             HideNativeBackdrops();
             int equipmentRow = EquipmentInventory.ReservedRow(player.GetInventory());
             if (equipmentRow >= 0)
