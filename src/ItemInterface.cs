@@ -207,6 +207,7 @@ internal sealed class ItemInterface : IDisposable
         internal readonly RectTransform Rect;
         private static readonly Color32 EquippedTint = new(168, 255, 222, 255);
         private readonly Image icon, selection, equipped, equippedGlow;
+        private readonly BackItemBadge back;
         private readonly DurabilityEdge edge;
         private readonly TextMeshProUGUI binding, amount, cheated;
         private readonly ItemQualityBadge quality;
@@ -263,6 +264,7 @@ internal sealed class ItemInterface : IDisposable
             cheated = MakeCheatBadge(Rect, font, hotbar: true);
             if (compact) cheated.fontSize = 15;
             quality = new ItemQualityBadge(Rect, art, font, null, icon);
+            back = BackItemBadge.Create(Rect, scale);
             edge = MakeDurability(Rect);
         }
 
@@ -289,6 +291,13 @@ internal sealed class ItemInterface : IDisposable
             }
             icon.color = target && target.m_used ? target.m_icon.color : Color.white;
             equipped.enabled = equippedGlow.enabled = item != null && (item.m_equipped || player.IsEquipActionQueued(item));
+            bool stowed = HotSwap.IsOnBack(item);
+            if (back.enabled != stowed)
+            {
+                back.enabled = stowed;
+                var label = binding.rectTransform;
+                label.offsetMax = new Vector2(stowed ? -back.rectTransform.sizeDelta.x - 5 : -3, label.offsetMax.y);
+            }
             SetFocused(target && target.m_selected && target.m_selected.activeSelf);
             cheated.enabled = item?.m_cheated == true;
             quality.Refresh(item);
@@ -879,6 +888,7 @@ internal sealed class ItemInterface : IDisposable
         internal readonly InventoryElement Element;
         private readonly HiddenGraphics hidden, nativeDurability;
         private readonly ItemQualityBadge quality;
+        private readonly BackItemBadge back;
         private readonly bool iconPreservedAspect;
         private readonly UIItemDropTarget dropTarget;
         private readonly RectTransform rect, originalParent;
@@ -978,6 +988,8 @@ internal sealed class ItemInterface : IDisposable
             if (element.m_durability) nativeDurability = new HiddenGraphics(element.m_durability.gameObject);
             cheated = MakeCheatBadge(rect, font, hotbar: false);
             quality = new ItemQualityBadge(rect, art, font, element.m_quality, element.m_icon);
+            if (grid == InventoryGui.instance.m_playerGrid && equipment == null)
+                back = BackItemBadge.Create(rect, 1);
             edge = MakeDurability(rect);
             if (showLock) slotLock = SlotLockBadge.Create(rect);
         }
@@ -997,6 +1009,7 @@ internal sealed class ItemInterface : IDisposable
             cheated.enabled = item?.m_cheated == true;
             if (slotLock) slotLock.Show(InventorySlotLocks.Current?.IsLocked(Grid.GetInventory(), Element.Position) == true,
                 Element.m_noteleport);
+            if (back) back.enabled = HotSwap.IsOnBack(item);
             quality.Refresh(item);
             edge.SetItem(item);
         }
@@ -1033,6 +1046,7 @@ internal sealed class ItemInterface : IDisposable
             if (quality != null && Element.m_icon) Element.m_icon.preserveAspect = iconPreservedAspect;
             nativeDurability?.Restore();
             quality?.Dispose();
+            ItemUi.Destroy(back);
             ItemUi.Destroy(fallbackFace);
             ItemUi.Destroy(cheated);
             ItemUi.Destroy(slotLock);

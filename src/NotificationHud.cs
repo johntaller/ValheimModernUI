@@ -334,6 +334,7 @@ internal static class NativeMessagePatch
     {
         Enabled = enabled;
         if (enabled) return;
+        HotSwap.Reset();
         DeathRespawn.Reset();
         Queue.Clear();
         owner = null;
