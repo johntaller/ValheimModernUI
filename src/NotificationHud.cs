@@ -17,8 +17,9 @@ internal sealed class NotificationHud : IDisposable
     private readonly DiscoveryLight glow;
     private readonly SkillLevelUpCard skill;
     private readonly ScreenAnnouncement announcement;
-    private readonly Toast[] messages, pickups, items, buildings;
-    private readonly List<Notice> active = new(), gained = new(), itemDiscoveries = new(), buildingDiscoveries = new();
+    private readonly Toast[] messages, pickups;
+    private readonly DiscoveryStack discoveries;
+    private readonly List<Notice> active = new(), gained = new();
     private readonly List<HiddenGraphics> stock = new();
     private readonly Dictionary<GameObject, HiddenGraphics> popups = new();
     private readonly List<GameObject> expiredPopups = new();
@@ -34,8 +35,7 @@ internal sealed class NotificationHud : IDisposable
         skill = new SkillLevelUpCard(root, art, font);
         messages = CreateToasts(Kind.General, MaxMessages, art, font);
         pickups = CreateToasts(Kind.Pickup, 3, art, font);
-        items = CreateToasts(Kind.Item, MaxMessages, art, font);
-        buildings = CreateToasts(Kind.Building, MaxMessages, art, font);
+        discoveries = new DiscoveryStack(CreateToasts(Kind.Item, DiscoveryStack.Capacity, art, font));
     }
 
     private Toast[] CreateToasts(Kind kind, int count, Artwork art, TMP_FontAsset font)
@@ -52,8 +52,7 @@ internal sealed class NotificationHud : IDisposable
             Restore();
             active.Clear();
             gained.Clear();
-            itemDiscoveries.Clear();
-            buildingDiscoveries.Clear();
+            discoveries.Clear();
             skillNotice = biomeNotice = deathNotice = null;
             owner = MessageHud.instance;
             if (owner)
@@ -85,14 +84,9 @@ internal sealed class NotificationHud : IDisposable
         // crosshair and stop above the highest message, so the two never cover each other.
         float messagesTop = Stack(messages, active, now, 0, bottom, 470, covered, hidden);
         Stack(pickups, gained, now, 0, -118, 232, covered, hidden, -1, messagesTop - root.rect.height * 0.5f + 6);
-        const float discoveryBottom = 24;
-        const float discoveryRight = -24;
-        bool hideDiscoveries = covered || InventoryGui.IsVisible();
-        bool hasBuildings = buildingDiscoveries.Exists(notice => notice.Expires > now && (!hidden || notice.Force));
-        float itemsTop = Stack(items, itemDiscoveries, now, discoveryRight - (hasBuildings ? column + 12 : 0), discoveryBottom, column, hideDiscoveries, hidden);
-        float buildingsTop = Stack(buildings, buildingDiscoveries, now, discoveryRight, discoveryBottom, column, hideDiscoveries, hidden);
-        bool showGlow = Mathf.Max(itemsTop, buildingsTop) > discoveryBottom;
-        glow.RefreshGlow(showGlow, hideDiscoveries || hidden, now);
+        bool hideDiscoveries = covered || hidden || InventoryGui.IsVisible();
+        bool showGlow = discoveries.Show(now, column, hideDiscoveries);
+        glow.RefreshGlow(showGlow, hideDiscoveries, now);
         bool death = deathNotice != null && now < deathNotice.Expires;
         announcement.Show(death ? deathNotice : !covered && !hidden ? biomeNotice : null, now);
     }
@@ -124,6 +118,11 @@ internal sealed class NotificationHud : IDisposable
 
     private void Add(Notice notice)
     {
+        if (notice.IsDiscovery)
+        {
+            discoveries.Enqueue(notice);
+            return;
+        }
         if (notice.Type == Kind.Skill)
         {
             skillNotice = notice;
@@ -139,14 +138,8 @@ internal sealed class NotificationHud : IDisposable
             deathNotice = notice;
             return;
         }
-        var list = notice.Type switch
-        {
-            Kind.Pickup or Kind.Drop => gained,
-            Kind.Item => itemDiscoveries,
-            Kind.Building => buildingDiscoveries,
-            _ => active
-        };
-        int repeated = list.FindIndex(other => other.Type == notice.Type && other.Title == notice.Title && other.Subtitle == notice.Subtitle && other.Icon == notice.Icon);
+        var list = notice.Type is Kind.Pickup or Kind.Drop ? gained : active;
+        int repeated = list.FindIndex(notice.Matches);
         if (repeated >= 0)
         {
             var previous = list[repeated];
@@ -174,10 +167,28 @@ internal sealed class NotificationHud : IDisposable
         var details = unlock ? popup.transform.Find("UnlockMessage/UnlockDescription")?.GetComponent<TMP_Text>() : null;
         var icon = unlock ? popup.transform.Find("UnlockMessage/icon_bkg/UnlockIcon")?.GetComponent<Image>() : null;
         Kind kind = unlock ? ClassifyDiscovery(title.text) : Kind.Biome;
-        Add(new Notice(title.text, details ? details.text : "", icon ? icon.sprite : null, 0, kind, false, unlock ? 6 : 9));
+        // The native popup can arrive several waves after QueueUnlockMsg. Only hide it then.
+        if (!NativeMessagePatch.Enabled || kind is not (Kind.Item or Kind.Building))
+            Add(new Notice(title.text, details ? details.text : "", icon ? icon.sprite : null, 0, kind, false, unlock ? 6 : 9));
         var hidden = new HiddenGraphics(popup);
         hidden.SetRaycasts(false);
         popups.Add(popup, hidden);
+    }
+
+    // Valheim only instantiates four unlock popups at a time. Read the original burst
+    // before it is split into slots, leaving the game's queue and log intact.
+    [HarmonyPatch(typeof(MessageHud), nameof(MessageHud.QueueUnlockMsg))]
+    private static class DiscoveryPatch
+    {
+        private static void Postfix(MessageHud __instance, Sprite __0, string __1, string __2)
+        {
+            if (!NativeMessagePatch.Enabled) return;
+            var locale = Localization.instance;
+            string title = locale.Localize(__1);
+            var kind = ClassifyDiscovery(title);
+            if (kind is Kind.Item or Kind.Building)
+                NativeMessagePatch.Enqueue(__instance, new Notice(title, locale.Localize(__2), __0, 0, kind, false, 0));
+        }
     }
 
     private static Kind ClassifyDiscovery(string title)
@@ -215,6 +226,10 @@ internal sealed class NotificationHud : IDisposable
         internal readonly bool Force;
         internal readonly float Created, Expires;
         internal int Amount;
+        internal bool IsDiscovery => Type is Kind.Item or Kind.Building;
+
+        internal bool Matches(Notice other) => Type == other.Type && Title == other.Title &&
+            Subtitle == other.Subtitle && Icon == other.Icon;
 
         internal Notice(string title, string subtitle, Sprite icon, int amount, Kind kind, bool force, float duration,
             int skillLevel = 0)
@@ -228,6 +243,82 @@ internal sealed class NotificationHud : IDisposable
             Force = force;
             Created = Time.unscaledTime;
             Expires = Created + duration;
+        }
+    }
+
+    private sealed class DiscoveryStack
+    {
+        internal const int Capacity = 6;
+        private const float Stagger = 0.1f, Bounce = 0.38f, Hold = 4f, Gap = 0.5f;
+        private readonly Toast[] views;
+        private readonly List<Notice> pending = new(), items = new(Capacity), buildings = new(Capacity);
+        private float elapsed, lastTime, nextStart;
+
+        internal DiscoveryStack(Toast[] views) => this.views = views;
+
+        internal void Clear()
+        {
+            pending.Clear();
+            items.Clear();
+            buildings.Clear();
+            nextStart = 0;
+        }
+
+        internal void Enqueue(Notice notice)
+        {
+            if (!pending.Exists(notice.Matches) && !items.Exists(notice.Matches) && !buildings.Exists(notice.Matches))
+                pending.Add(notice);
+        }
+
+        internal bool Show(float now, float width, bool covered)
+        {
+            // Canvas callbacks can run more than once per frame. Count only visible time.
+            if (!covered) elapsed += now - lastTime;
+            lastTime = now;
+            int count = items.Count + buildings.Count;
+            if (!covered && count == 0 && now >= nextStart && pending.Count > 0)
+            {
+                // Freeze both columns together. Later arrivals cannot move a visible card.
+                count = Math.Min(Capacity, pending.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    var notice = pending[i];
+                    (notice.Type == Kind.Building ? buildings : items).Add(notice);
+                }
+                pending.RemoveRange(0, count);
+                elapsed = 0;
+            }
+
+            float wave = Bounce + (count - 1) * Stagger;
+            if (count > 0 && elapsed >= 2 * wave + Hold)
+            {
+                items.Clear();
+                buildings.Clear();
+                // Start the gap on the first fully blank frame, even after a frame hitch.
+                nextStart = now + Gap;
+                count = 0;
+            }
+
+            int slot = 0;
+            if (!covered)
+            {
+                float itemX = -24 - (buildings.Count > 0 ? width + 12 : 0);
+                float itemY = 24, buildingY = 24;
+                for (int row = 0; slot < count; row++)
+                {
+                    if (row < buildings.Count) buildingY += Draw(buildings[row], -24, buildingY);
+                    if (row < items.Count) itemY += Draw(items[row], itemX, itemY);
+                }
+            }
+            while (slot < views.Length) views[slot++].Hide();
+            return !covered && count > 0;
+
+            float Draw(Notice notice, float x, float y)
+            {
+                float age = elapsed - slot * Stagger;
+                float progress = Mathf.Clamp01(Mathf.Min(age, wave + Hold + Bounce - age) / Bounce);
+                return views[slot++].Show(notice, now, x, y, width, progress) + 5;
+            }
         }
     }
 
@@ -268,16 +359,24 @@ internal sealed class NotificationHud : IDisposable
             rect.gameObject.SetActive(false);
         }
 
-        internal float Show(Notice notice, float now, float x, float y, float maxWidth)
+        internal void Hide()
         {
-            bool visible = notice != null && now < notice.Expires;
-            if (rect.gameObject.activeSelf != visible) rect.gameObject.SetActive(visible);
-            if (!visible) return 0;
+            if (rect.gameObject.activeSelf) rect.gameObject.SetActive(false);
+        }
+
+        internal float Show(Notice notice, float now, float x, float y, float maxWidth, float progress = 1)
+        {
+            if (notice == null || !discovery && now >= notice.Expires)
+            {
+                Hide();
+                return 0;
+            }
             float available = Mathf.Max(100, Mathf.Min(maxWidth, ((RectTransform)rect.parent).rect.width - 32));
             if (current != notice || width != available)
             {
                 current = notice;
                 width = available;
+                if (discovery) rect.name = notice.Type.ToString();
                 title.text = notice.Amount > 1 ? $"{notice.Title} ×{notice.Amount}" : notice.Title;
                 subtitle.text = notice.Subtitle;
                 bool hasIcon = notice.Icon;
@@ -309,7 +408,19 @@ internal sealed class NotificationHud : IDisposable
                     ItemUi.TopLeft(plus.rectTransform, margin + 7, margin, 18, height);
                 }
             }
-            group.alpha = Mathf.Clamp01((notice.Expires - now) / 0.55f);
+            if (discovery)
+            {
+                // Play the same overshoot backwards on exit. Scale around the centre
+                // while keeping the full layout height reserved throughout both waves.
+                float u = progress - 1;
+                float offset = u * u * (2.7f * u + 1.7f);
+                float scale = 1 + 0.34f * offset;
+                rect.localScale = new Vector3(scale, scale, 1);
+                x += width * (scale - 1) * 0.5f;
+                y += height * (1 - scale) * 0.5f + 9 * offset;
+                group.alpha = Mathf.SmoothStep(0, 1, progress * 2);
+            }
+            else group.alpha = Mathf.Clamp01((notice.Expires - now) / 0.55f);
             if (pickup)
             {
                 float t = Mathf.Clamp01((now - notice.Created) / 0.38f);
@@ -318,6 +429,8 @@ internal sealed class NotificationHud : IDisposable
                 group.alpha *= Mathf.Clamp01(t * 4);
             }
             rect.anchoredPosition = new Vector2(x, y);
+            // Never enable a recycled card with the previous wave's opacity or position.
+            if (rect.gameObject.activeSelf != (progress > 0)) rect.gameObject.SetActive(progress > 0);
             return height;
         }
     }
@@ -327,6 +440,7 @@ internal sealed class NotificationHud : IDisposable
 internal static class NativeMessagePatch
 {
     private static readonly List<NotificationHud.Notice> Queue = new();
+    private static readonly List<NotificationHud.Notice> Discoveries = new();
     private static MessageHud owner;
     internal static bool Enabled { get; private set; }
 
@@ -337,6 +451,7 @@ internal static class NativeMessagePatch
         HotSwap.Reset();
         DeathRespawn.Reset();
         Queue.Clear();
+        Discoveries.Clear();
         owner = null;
     }
 
@@ -371,6 +486,12 @@ internal static class NativeMessagePatch
         {
             owner = instance;
             Queue.Clear();
+            Discoveries.Clear();
+        }
+        if (notice.IsDiscovery)
+        {
+            Discoveries.Add(notice);
+            return;
         }
         Queue.Add(notice);
         if (Queue.Count > 32) Queue.RemoveAt(0);
@@ -381,5 +502,7 @@ internal static class NativeMessagePatch
         if (instance != owner) yield break;
         foreach (var notice in Queue) yield return notice;
         Queue.Clear();
+        foreach (var notice in Discoveries) yield return notice;
+        Discoveries.Clear();
     }
 }
