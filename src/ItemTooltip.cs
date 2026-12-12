@@ -55,7 +55,7 @@ internal sealed class ItemTooltip
         details = ItemUi.Text(card, "DescriptionAndStats", font, 16, ItemUi.Muted);
         details.alignment = TextAlignmentOptions.TopLeft;
         details.textWrappingMode = TextWrappingModes.Normal;
-        details.overflowMode = TextOverflowModes.Ellipsis;
+        details.overflowMode = HudStyle.ClippedText(details);
         banner = ItemUi.Image(card, "CheatWarning");
         banner.color = new Color32(151, 38, 42, 255);
         bannerEdge = ItemUi.Image(banner.transform, "TopBorder");

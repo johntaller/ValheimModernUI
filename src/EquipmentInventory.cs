@@ -34,6 +34,7 @@ internal static class EquipmentInventory
     private static bool enabledInWorld, spawning;
     private static Item upgrading;
     private static bool dropping;
+    private static Inventory graveSource;
 
     internal static int ReservedRow(Inventory inventory) => active != null && inventory == active ? rows : -1;
 
@@ -110,7 +111,7 @@ internal static class EquipmentInventory
         int previousQuick = spawning ? backpackRows + 1 : active == inventory ? rows + 1 : -1;
         var quick = new List<Item>();
         foreach (var item in items)
-            if (item.m_gridPos.y == previousQuick && item.m_gridPos.x < QuickSlotCount && EquipmentSlot(item) < 0)
+            if (item.m_gridPos.y == previousQuick && item.m_gridPos.x is >= 0 and < QuickSlotCount && EquipmentSlot(item) < 0)
                 quick.Add(item);
         foreach (var item in items)
             if (!quick.Contains(item) && (EquipmentSlot(item) >= 0 || item.m_gridPos.y >= backpackRows))
@@ -163,9 +164,10 @@ internal static class EquipmentInventory
         {
             var parts = entry.Split(':');
             if (parts.Length != 3 || !int.TryParse(parts[0], out int slot) || !int.TryParse(parts[1], out int x)
-                || !int.TryParse(parts[2], out int y) || slot < 0 || slot >= QuickSlotCount) continue;
+                || !int.TryParse(parts[2], out int y) || slot < 0 || slot >= QuickSlotCount
+                || x < 0 || x >= inventory.GetWidth() || y < 0 || y >= quickRow - 1) continue;
             var item = inventory.GetItemAt(x, y);
-            if (item == null || y >= quickRow - 1 || EquipmentSlot(item) >= 0 || inventory.GetItemAt(slot, quickRow) != null) continue;
+            if (item == null || EquipmentSlot(item) >= 0 || inventory.GetItemAt(slot, quickRow) != null) continue;
             item.m_gridPos = new Vector2i(slot, quickRow);
         }
     }
@@ -358,8 +360,8 @@ internal static class EquipmentInventory
         private static bool Prefix(Inventory __instance, Item item, int stack, ref bool __result)
         {
             if (ReservedRow(__instance) < 0) return true;
-            int capacity = __instance.FindFreeStackSpace(item.m_shared.m_name, item.m_worldLevel)
-                + BackpackSpace(__instance) * item.m_shared.m_maxStackSize;
+            long capacity = __instance.FindFreeStackSpace(item.m_shared.m_name, item.m_worldLevel)
+                + (long)BackpackSpace(__instance) * item.m_shared.m_maxStackSize;
             __result = capacity >= (stack > 0 ? stack : item.m_stack);
             return false;
         }
@@ -369,23 +371,46 @@ internal static class EquipmentInventory
     private static class AddAtCell
     {
         // Take-all and other native bulk moves can also request explicit coordinates.
-        private static bool Prefix(Inventory __instance, int y) =>
-            y < 0 || ReservedRow(__instance) != y && (QuickRow(__instance) != y || dropping);
+        private static bool Prefix(Inventory __instance, int __2, int y) =>
+            y < 0 || ReservedRow(__instance) != y &&
+            (QuickRow(__instance) != y || dropping && __2 is >= 0 and < QuickSlotCount);
     }
 
-    // A grave copies the player's grid, quick slot row included. Taking it back puts each item
-    // into its old cell, so let that row accept the items that were in the quick slots.
+    // Both the interaction shortcut and the open container UI can initiate a take-all.
+    // Inventory dimensions alone cannot distinguish a grave from a large chest.
+    private static void BeginTakeAll(Container container, out Inventory previous)
+    {
+        previous = graveSource;
+        graveSource = container && container.GetComponent<TombStone>() ? container.GetInventory() : null;
+    }
+
+    [HarmonyPatch(typeof(Container), "RPC_TakeAllResponse")]
+    private static class TakeAllResponse
+    {
+        private static void Prefix(Container __instance, out Inventory __state) => BeginTakeAll(__instance, out __state);
+        private static void Finalizer(Inventory __state) => graveSource = __state;
+    }
+
+    [HarmonyPatch(typeof(InventoryGui), "OnTakeAll")]
+    private static class TakeAllButton
+    {
+        private static void Prefix(Container ___m_currentContainer, out Inventory __state) =>
+            BeginTakeAll(___m_currentContainer, out __state);
+        private static void Finalizer(Inventory __state) => graveSource = __state;
+    }
+
     [HarmonyPatch(typeof(Inventory), nameof(Inventory.MoveAll))]
     private static class RestoreFromGrave
     {
-        private static void Prefix(Inventory __instance, Inventory __0)
+        private static void Prefix(Inventory __instance, Inventory __0, out bool __state)
         {
+            __state = dropping;
             int quick = QuickRow(__instance);
-            if (quick >= 0 && __0 != null && __0 != __instance && __0.GetWidth() == __instance.GetWidth()
-                && __0.GetHeight() > quick) dropping = true;
+            dropping = quick >= 0 && __0 != null && __0 == graveSource && __0 != __instance
+                && __0.GetWidth() == __instance.GetWidth() && __0.GetHeight() == quick + 1;
         }
 
-        private static void Finalizer() => dropping = false;
+        private static void Finalizer(bool __state) => dropping = __state;
     }
 
     [HarmonyPatch(typeof(InventoryGui), "DoCrafting")]
@@ -428,8 +453,9 @@ internal static class EquipmentInventory
     [HarmonyPatch(typeof(InventoryGui), "OnSelectedItem")]
     private static class MoveGear
     {
-        private static bool Prefix(InventoryGui __instance, InventoryGrid grid, Item item, Vector2i pos)
+        private static bool Prefix(InventoryGui __instance, InventoryGrid grid, Item item, Vector2i pos, out bool __state)
         {
+            __state = dropping;
             var inventory = grid.GetInventory();
             bool gearCell = pos.y >= 0 && ReservedRow(inventory) == pos.y;
             if (gearCell && (pos.x < 0 || pos.x >= SlotCount)) return false;
@@ -473,6 +499,6 @@ internal static class EquipmentInventory
             return false;
         }
 
-        private static void Finalizer() => dropping = false;
+        private static void Finalizer(bool __state) => dropping = __state;
     }
 }
