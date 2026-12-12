@@ -40,12 +40,12 @@ internal sealed class DiamondSlot
         float textLeft = size * 0.5f + 10;
         title = ItemUi.Text(card, "Name", displayFont, 15, Color.white);
         title.textWrappingMode = TextWrappingModes.NoWrap;
-        title.overflowMode = TextOverflowModes.Ellipsis;
+        title.overflowMode = HudStyle.ClippedText(title);
         title.alignment = TextAlignmentOptions.BottomLeft;
         ItemUi.TopLeft(title.rectTransform, textLeft, 1, cardWidth - textLeft - 60, height * 0.54f);
         details = ItemUi.Text(card, "Details", font, 12, ItemUi.Muted);
         details.textWrappingMode = TextWrappingModes.NoWrap;
-        details.overflowMode = TextOverflowModes.Ellipsis;
+        details.overflowMode = HudStyle.ClippedText(details);
         details.richText = true;
         details.alignment = TextAlignmentOptions.TopLeft;
         ItemUi.TopLeft(details.rectTransform, textLeft, 1 + height * 0.54f, cardWidth - textLeft - 34, height * 0.42f);

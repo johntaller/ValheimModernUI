@@ -181,7 +181,7 @@ internal sealed class StatusEffectHud : IDisposable
             ItemUi.Stretch(fill.rectTransform, Vector2.zero, Vector2.zero);
             title = ItemUi.Text(rect, "Name", font, 14, ItemUi.Ink);
             title.textWrappingMode = TextWrappingModes.NoWrap;
-            title.overflowMode = TextOverflowModes.Ellipsis;
+            title.overflowMode = HudStyle.ClippedText(title);
             title.alignment = TextAlignmentOptions.MidlineLeft;
             timer = ItemUi.Text(rect, "Remaining", font, 12, ItemUi.Ink);
             timer.textWrappingMode = TextWrappingModes.NoWrap;

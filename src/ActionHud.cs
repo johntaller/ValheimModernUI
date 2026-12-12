@@ -111,10 +111,12 @@ internal sealed class KeyHintsColumn : IDisposable
     private const float CornerMargin = 24;
     // Layout groups cannot share a GameObject, so each row group is replaced and later rebuilt.
     private readonly List<(GameObject owner, RectOffset padding, float spacing, TextAnchor alignment, bool controlWidth,
-        bool controlHeight, bool expandWidth, bool expandHeight)> rows = new();
+        bool controlHeight, bool expandWidth, bool expandHeight, bool scaleWidth, bool scaleHeight,
+        bool reverse, bool enabled)> rows = new();
     private RectTransform root;
     private CanvasGroup group;
-    private bool addedGroup;
+    private bool addedGroup, originalRaycasts;
+    private float originalAlpha;
     private Vector2 anchorMin, anchorMax, pivot, position, size;
     private Vector3 scale;
     private GameObject measured;
@@ -144,9 +146,13 @@ internal sealed class KeyHintsColumn : IDisposable
     // The hint set of an open menu, if one is showing.
     private static GameObject MenuHints(KeyHints hints)
     {
-        foreach (var set in new[] { hints.m_inventoryHints, hints.m_inventoryWithContainerHints, hints.m_buildUIHints,
-                     hints.m_buildHints, hints.m_radialHints, hints.m_barberHints })
-            if (set && set.activeInHierarchy) return set;
+        if (Active(hints.m_inventoryHints)) return hints.m_inventoryHints;
+        if (Active(hints.m_inventoryWithContainerHints)) return hints.m_inventoryWithContainerHints;
+        if (Active(hints.m_buildUIHints)) return hints.m_buildUIHints;
+        if (Active(hints.m_buildHints)) return hints.m_buildHints;
+        if (Active(hints.m_radialHints)) return hints.m_radialHints;
+        if (Active(hints.m_barberHints)) return hints.m_barberHints;
+        static bool Active(GameObject set) => set && set.activeInHierarchy;
         return null;
     }
 
@@ -195,6 +201,8 @@ internal sealed class KeyHintsColumn : IDisposable
         group = rect.GetComponent<CanvasGroup>();
         addedGroup = !group;
         if (addedGroup) group = rect.gameObject.AddComponent<CanvasGroup>();
+        originalAlpha = group.alpha;
+        originalRaycasts = group.blocksRaycasts;
         group.blocksRaycasts = false;
         // Each hint set lays its keys out in a row; stack them in a right-aligned column instead.
         foreach (var row in rect.GetComponentsInChildren<HorizontalLayoutGroup>(true))
@@ -203,7 +211,8 @@ internal sealed class KeyHintsColumn : IDisposable
             if (!parent || !parent.GetComponent<UIInputHint>()) continue;
             var owner = row.gameObject;
             rows.Add((owner, row.padding, row.spacing, row.childAlignment, row.childControlWidth, row.childControlHeight,
-                row.childForceExpandWidth, row.childForceExpandHeight));
+                row.childForceExpandWidth, row.childForceExpandHeight, row.childScaleWidth, row.childScaleHeight,
+                row.reverseArrangement, row.enabled));
             UnityEngine.Object.DestroyImmediate(row);
             var column = owner.AddComponent<VerticalLayoutGroup>();
             column.childAlignment = TextAnchor.UpperRight;
@@ -254,6 +263,10 @@ internal sealed class KeyHintsColumn : IDisposable
             restored.childControlHeight = row.controlHeight;
             restored.childForceExpandWidth = row.expandWidth;
             restored.childForceExpandHeight = row.expandHeight;
+            restored.childScaleWidth = row.scaleWidth;
+            restored.childScaleHeight = row.scaleHeight;
+            restored.reverseArrangement = row.reverse;
+            restored.enabled = row.enabled;
         }
         rows.Clear();
         if (root)
@@ -267,7 +280,11 @@ internal sealed class KeyHintsColumn : IDisposable
             if (group)
             {
                 if (addedGroup) UnityEngine.Object.Destroy(group);
-                else group.alpha = 1;
+                else
+                {
+                    group.alpha = originalAlpha;
+                    group.blocksRaycasts = originalRaycasts;
+                }
             }
         }
         root = null;

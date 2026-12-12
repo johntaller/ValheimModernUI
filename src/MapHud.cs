@@ -134,7 +134,7 @@ internal sealed class MapHud : IDisposable
         authorLabel = ItemUi.Text(author.transform, "Name", font, 16, ItemUi.Ink);
         authorLabel.alignment = TextAlignmentOptions.MidlineLeft;
         authorLabel.textWrappingMode = TextWrappingModes.NoWrap;
-        authorLabel.overflowMode = TextOverflowModes.Ellipsis;
+        authorLabel.overflowMode = HudStyle.ClippedText(authorLabel);
         authorLabel.richText = authorLabel.parseCtrlCharacters = false;
         ItemUi.Stretch(authorLabel.rectTransform, new Vector2(31, 1), new Vector2(-10, -1));
         pvp.gameObject.SetActive(false);
@@ -152,7 +152,7 @@ internal sealed class MapHud : IDisposable
         rightOrnament.rectTransform.localScale = new Vector3(-1, 1, 1);
         biome = ItemUi.Text(caption, "Biome", displayFont, 20, ItemUi.Ink);
         biome.alignment = TextAlignmentOptions.Center;
-        biome.overflowMode = TextOverflowModes.Ellipsis;
+        biome.overflowMode = HudStyle.ClippedText(biome);
         biome.textWrappingMode = TextWrappingModes.NoWrap;
         clock = ItemUi.Text(caption, "WorldTime", displayFont, 17, ItemUi.Accent);
         clock.alignment = TextAlignmentOptions.Center;
