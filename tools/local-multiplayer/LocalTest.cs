@@ -15,7 +15,9 @@ public sealed class LocalTest : BaseUnityPlugin
     private const string TestWorld = "DEVWORLD";
     private const string HostName = "DEVBLACKT";
     private static string saveDir;
-    private bool ready, verified, started;
+    private bool solo, ready, verified, started;
+    private int inventoryStep;
+    private float checkAt;
     private float bothSince;
     private const string ClientName = "DEVBLACKT2";
     private static bool host;
@@ -29,7 +31,8 @@ public sealed class LocalTest : BaseUnityPlugin
     private void Awake()
     {
         string[] args = Environment.GetCommandLineArgs();
-        host = Array.IndexOf(args, "-newui-local-host") >= 0;
+        solo = Array.IndexOf(args, "-newui-local-solo") >= 0;
+        host = solo || Array.IndexOf(args, "-newui-local-host") >= 0;
         client = Array.IndexOf(args, "-newui-local-client") >= 0;
         if (host == client)
         {
@@ -58,7 +61,7 @@ public sealed class LocalTest : BaseUnityPlugin
         Application.runInBackground = true;
         Application.targetFrameRate = 30;
         Logger.LogInfo($"QA isolated at {saveDir}");
-        if (host)
+        if (host && !solo)
             harmony.Patch(AccessTools.Method(typeof(ZNet), "Start"), postfix: new HarmonyMethod(typeof(LocalTest), nameof(OpenLoopback)));
         if (client)
             harmony.Patch(AccessTools.Method(typeof(ZNet), "ClientConnect"), prefix: new HarmonyMethod(typeof(LocalTest), nameof(ConnectLoopback)));
@@ -102,15 +105,29 @@ public sealed class LocalTest : BaseUnityPlugin
             if (!ready)
             {
                 ready = true;
+                checkAt = Time.unscaledTime + 5;
                 Logger.LogInfo($"QA spawned {name} in {TestWorld}");
             }
             var players = ZNet.instance.GetPlayerList();
+            if (solo)
+            {
+                if (players.Count != 1) throw new InvalidOperationException("Expected a single local player");
+                CheckInventory();
+                return;
+            }
             if (players.Count == 2 && players.Exists(p => p.m_name == HostName) &&
                 players.Exists(p => p.m_name == ClientName))
             {
                 // Allow the initial zone loads to settle before shutting down.
                 if (bothSince == 0) bothSince = Time.unscaledTime;
                 if (Time.unscaledTime - bothSince < 15) return;
+                var peer = players.Find(p => p.m_name == (host ? ClientName : HostName));
+                var plugin = CheckHud();
+                var cards = AccessTools.Field(plugin.GetType(), "playerCards").GetValue(plugin);
+                var card = AccessTools.Method(cards.GetType(), "Get").Invoke(cards, new object[] { peer.m_characterID });
+                if (card == null) throw new InvalidOperationException("No remote Modern UI player card");
+                var portrait = AccessTools.Field(card.GetType(), "Portrait").GetValue(card) as UnityEngine.Object;
+                Logger.LogInfo($"QA received remote card for {peer.m_name}, portrait={portrait != null}");
                 verified = true;
                 Logger.LogInfo($"QA verified {name} in {TestWorld} with both players");
             }
@@ -177,6 +194,36 @@ public sealed class LocalTest : BaseUnityPlugin
         }
         AccessTools.Method(typeof(FejdStartup), "LoadMainScene").Invoke(startup, null);
         Logger.LogInfo($"Loading DEVWORLD as {profile.GetName()}");
+    }
+
+    private static BaseUnityPlugin CheckHud()
+    {
+        var plugin = BepInEx.Bootstrap.Chainloader.PluginInfos["local.valheimnewui.vitals"].Instance;
+        if (!plugin || AccessTools.Field(plugin.GetType(), "skin").GetValue(plugin) == null ||
+            !GameObject.Find("NewUI_WorldHud")) throw new InvalidOperationException("Modern UI HUD missing");
+        return plugin;
+    }
+
+    private void CheckInventory()
+    {
+        if (Time.unscaledTime < checkAt || Player.m_localPlayer.InIntro()) return;
+        CheckHud();
+        var gui = InventoryGui.instance;
+        if (inventoryStep == 0) gui.Show(null, 1);
+        else if (inventoryStep == 1)
+        {
+            if (!InventoryGui.IsVisible() || !GameObject.Find("NewUI_Backpack") ||
+                !GameObject.Find("NewUI_SideSlot3")) throw new InvalidOperationException("Modern inventory missing");
+            gui.Hide();
+        }
+        else
+        {
+            if (InventoryGui.IsVisible()) throw new InvalidOperationException("Inventory stayed open");
+            verified = true;
+            Logger.LogInfo($"QA verified {HostName} in {TestWorld} solo with HUD and inventory");
+        }
+        inventoryStep++;
+        checkAt = Time.unscaledTime + 2;
     }
 
     private static bool ConnectLoopback(ZNet __instance)
