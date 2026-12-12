@@ -4,11 +4,12 @@ Install the .NET 10 SDK, Valheim and BepInEx. Run these commands from the reposi
 
 ```sh
 dotnet build -c Release
+dotnet run --project tests/PlayerCards
 dotnet run --project tests/RecipePins
 dotnet run --project tests/UpdateNotice
 ```
 
-The two test projects are console programs. RecipePins runs without the game. UpdateNotice uses Newtonsoft.Json from the game. The mod targets netstandard2.1 and references Valheim and BepInEx directly. Building leaves the game untouched. The output is `bin/Release/netstandard2.1/ValheimNewUI.dll`. For in-game testing, copy only this DLL into an isolated installation's `BepInEx/plugins` folder while the game is closed.
+The test projects are console programs. PlayerCards and RecipePins run without the game. UpdateNotice uses Newtonsoft.Json from the game. The mod targets netstandard2.1 and references Valheim and BepInEx directly. Building leaves the game untouched. The output is `bin/Release/netstandard2.1/ValheimNewUI.dll`. For in-game testing, copy only this DLL into an isolated installation's `BepInEx/plugins` folder while the game is closed.
 
 ## Finding game files
 
@@ -28,6 +29,6 @@ For a single build, `dotnet build -c Release "-p:GameDir=..."` takes precedence.
 
 The build embeds all `shaders/*.bundle` files. Windows uses `location-negative.standalonewindows64.bundle`, macOS uses `location-negative.standaloneosx.bundle`. Without a matching bundle the title uses its regular material. Check the target bundle before packaging. The Unity Editor is only needed when rebuilding a bundle.
 
-## Local multiplayer smoke test
+## In-game smoke tests
 
-Read [.agents/skills/valheim-local-multiplayer/SKILL.md](.agents/skills/valheim-local-multiplayer/SKILL.md) before running the test. With Steam running, use `python tools/local-multiplayer/run.py` on Windows or `python3 tools/local-multiplayer/run.py` on macOS. The first run needs space for two game copies. Further runs reuse them and refresh the mod and harness DLLs. Only DEVBLACKT and DEVBLACKT2 in the isolated local DEVWORLD are allowed. Never copy or change other saves.
+Read [.agents/skills/valheim-local-multiplayer/SKILL.md](.agents/skills/valheim-local-multiplayer/SKILL.md) before running the test. With Steam running, use `python tools/local-multiplayer/run.py` on Windows or `python3 tools/local-multiplayer/run.py` on macOS. Use the same command with `--solo` to check the HUD and open and close the inventory on the host without opening a listener. The two-client run also checks that each HUD receives a remote player card and reports portrait availability. The first run needs space for two game copies. Further runs reuse them and refresh the mod and harness DLLs. Only DEVBLACKT and DEVBLACKT2 in the isolated local DEVWORLD are allowed. Never copy or change other saves.

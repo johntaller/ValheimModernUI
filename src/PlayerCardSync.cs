@@ -132,7 +132,7 @@ internal sealed class PlayerCardSync : IDisposable
         portrait = bytes;
         // A content hash: other clients fetch the portrait again only when it really changed.
         uint hash = 2166136261;
-        for (int i = 0; i < bytes.Length; i += 3) hash = (hash ^ bytes[i]) * 16777619;
+        for (int i = 0; i < bytes.Length; i++) hash = (hash ^ bytes[i]) * 16777619;
         portraitVersion = (int)(hash | 1);
         if (!LocalPortrait) LocalPortrait = new Texture2D(PortraitSize, PortraitSize, TextureFormat.RGBA32, false);
         LocalPortrait.LoadRawTextureData(bytes);
@@ -291,9 +291,11 @@ internal sealed class PlayerCardSync : IDisposable
             if (!float.IsFinite(armor) || !float.IsFinite(level) || !float.IsFinite(health) || !float.IsFinite(maximum)
                 || !float.IsFinite(cooldown)) return;
 
-            if (!remote.TryGetValue(sender, out var card))
-                remote.Add(sender, card = new Snapshot());
-            card.Character = id;
+            if (!remote.TryGetValue(sender, out var card) || card.Character != id)
+            {
+                card?.Dispose();
+                remote[sender] = card = new Snapshot { Character = id };
+            }
             card.Armor = Mathf.Max(0, armor);
             card.Skill = Enum.IsDefined(typeof(Skills.SkillType), skill) ? skill : Skills.SkillType.None;
             card.Level = Mathf.Clamp(level, 0, 100);
@@ -319,11 +321,9 @@ internal sealed class PlayerCardSync : IDisposable
                 if (extra >= 0 && extra <= MaxEffects - count && packet.Size() - packet.GetPos() >= extra * 8)
                     ReadEffects(extra);
             }
-            if (version != 0 && version != card.PortraitVersion && card.LastSeen >= card.NextRequest)
-            {
-                card.NextRequest = card.LastSeen + 5;
+            if (version == 0) card.ClearPortrait();
+            if (card.Exchange.ShouldRequest(version, card.LastSeen))
                 route.InvokeRoutedRPC(sender, PortraitRequestRpc, id);
-            }
 
             void ReadEffects(int length)
             {
@@ -370,14 +370,13 @@ internal sealed class PlayerCardSync : IDisposable
         {
             if (packet.ReadZDOID() != card.Character || !IsListed(card.Character)) return;
             int version = packet.ReadInt();
-            if (version == 0 || version == card.PortraitVersion) return;
-            if (packet.ReadInt() != PortraitBytes) return;
+            if (packet.ReadInt() != PortraitBytes || packet.Size() - packet.GetPos() != PortraitBytes
+                || !card.Exchange.Accept(version)) return;
             var bytes = packet.ReadByteArray(PortraitBytes);
             if (bytes?.Length != PortraitBytes) return;
             if (!card.Portrait) card.Portrait = new Texture2D(PortraitSize, PortraitSize, TextureFormat.RGBA32, false);
             card.Portrait.LoadRawTextureData(bytes);
             card.Portrait.Apply(false, false);
-            card.PortraitVersion = version;
         }
         catch (EndOfStreamException) { }
     }
@@ -435,18 +434,22 @@ internal sealed class PlayerCardSync : IDisposable
     {
         internal ZDOID Character;
         internal Skills.SkillType Skill;
-        internal float Level, Armor, Health, MaxHealth, LastSeen, NextRequest, NextResponse;
+        internal float Level, Armor, Health, MaxHealth, LastSeen, NextResponse;
         internal float Stamina, MaxStamina, Eitr, MaxEitr;
-        internal int TotalLevel, PortraitVersion;
+        internal int TotalLevel;
+        internal readonly PortraitExchange Exchange = new();
         internal bool Dead;
         internal Heightmap.Biome Biome;
         internal Effect Power;
         internal readonly List<Effect> Effects = new();
         internal Texture2D Portrait;
 
-        public void Dispose()
+        public void Dispose() => ClearPortrait();
+
+        internal void ClearPortrait()
         {
             if (Portrait) UnityEngine.Object.Destroy(Portrait);
+            Portrait = null;
         }
     }
 }

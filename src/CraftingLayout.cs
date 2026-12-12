@@ -56,7 +56,7 @@ internal sealed class CraftingLayout
             style.Text(topic, ItemUi.Accent, 24);
             Align(style, topic, TextAlignmentOptions.MidlineLeft);
             topic.enableAutoSizing = false;
-            topic.overflowMode = TextOverflowModes.Ellipsis;
+            topic.overflowMode = HudStyle.ClippedText(topic);
             style.Claim(topic);
         }
 
