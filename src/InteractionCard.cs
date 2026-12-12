@@ -6,6 +6,7 @@ namespace ValheimNewUI;
 
 internal sealed class InteractionCard
 {
+    private const float Scale = 0.75f;
     private readonly RectTransform root;
     private readonly TextMeshProUGUI hint, status;
     private readonly Image track, fill;
@@ -18,7 +19,7 @@ internal sealed class InteractionCard
     {
         root = ItemUi.Image(parent, "InteractionCard", art["item-card"]).rectTransform;
         root.pivot = Vector2.up;
-        root.localScale = Vector3.one * 0.5f;
+        root.localScale = Vector3.one * Scale;
         hint = ItemUi.Text(root, "Hint", HudStyle.BrandFont(native.font), 22, ItemUi.Ink);
         hint.spriteAsset = native.spriteAsset;
         hint.alignment = TextAlignmentOptions.MidlineLeft;
@@ -43,10 +44,10 @@ internal sealed class InteractionCard
     internal void Show(GameObject hovered, string text, RectTransform reticle)
     {
         var parent = (RectTransform)root.parent;
-        float width = Mathf.Max(1, Mathf.Min(420, (parent.rect.width - 24) * 2));
+        float width = Mathf.Max(1, Mathf.Min(420, (parent.rect.width - 24) / Scale));
         var center = parent.InverseTransformPoint(reticle.TransformPoint(reticle.rect.center));
         UpdateContent(hovered, text, width);
-        root.localPosition = ItemTooltip.Position(parent.rect, center, root.rect.size * 0.5f);
+        root.localPosition = ItemTooltip.Position(parent.rect, center, root.rect.size * Scale);
     }
 
     private void UpdateContent(GameObject hovered, string text, float width)
