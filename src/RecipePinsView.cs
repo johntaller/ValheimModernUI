@@ -17,7 +17,11 @@ internal sealed class RecipePinsView : IDisposable
     private readonly Artwork art;
     private readonly InventoryGui gui;
     private readonly CanvasGroup controls;
-    private readonly TextMeshProUGUI title, pageNumber, hudStatus;
+    private readonly TextMeshProUGUI title, pageNumber;
+    private readonly List<TextMeshProUGUI> shortages = new();
+    private readonly RectTransform hudShadow;
+    private float hudHeight;
+    private int rowsPerColumn;
     private readonly Button modeButton;
     private readonly TextMeshProUGUI modeLabel;
     private readonly Button previous, next;
@@ -37,10 +41,15 @@ internal sealed class RecipePinsView : IDisposable
         this.art = art;
         this.gui = gui;
         interactive = gui;
-        root = ItemUi.Image(parent, name, art["panel"]).rectTransform;
+        root = interactive ? ItemUi.Image(parent, name, art["panel"]).rectTransform : ItemUi.Rect(parent, name);
+        if (!interactive)
+        {
+            hudShadow = HudStyle.Shadow(root, art, 0.96f).rectTransform;
+            ItemUi.Stretch(hudShadow, new Vector2(-90, -44), new Vector2(90, 44));
+        }
         controls = root.gameObject.AddComponent<CanvasGroup>();
         controls.interactable = controls.blocksRaycasts = interactive;
-        title = Text(root, "Title", font, 16);
+        title = Text(root, "Title", interactive ? font : HudStyle.BrandFont(font), interactive ? 16 : 20);
         pageNumber = Text(root, "PageNumber", font, 12, TextAlignmentOptions.Center);
         if (interactive)
         {
@@ -48,11 +57,6 @@ internal sealed class RecipePinsView : IDisposable
             next = MakeButton(root, "NextPage", "›", art, font, () => Move(1));
             modeButton = MenuStyle.Button(root, art, font, "", SwitchMode, out modeLabel, 13);
             modeButton.name = "PinListMode";
-        }
-        else
-        {
-            hudStatus = Text(root, "MaterialShortage", font, 14);
-            hudStatus.color = ItemUi.Ink;
         }
         visibleRows = new Row[interactive ? 3 : 0];
         for (int i = 0; i < visibleRows.Length; i++) visibleRows[i] = new Row(this, root, art, font);
@@ -72,7 +76,15 @@ internal sealed class RecipePinsView : IDisposable
         var right = parent.InverseTransformPoint(last.TransformPoint(new Vector2(last.rect.xMax, 0)));
         var bottom = parent.InverseTransformPoint(below.TransformPoint(new Vector2(0, below.rect.yMin)));
         float availableWidth = Mathf.Max(1, right.x - left.x);
-        if (!interactive) availableWidth = Mathf.Min(availableWidth, 330);
+        if (!interactive)
+        {
+            // Reserve the bottom third of the screen for vitals.
+            float scale = Mathf.Max(0.01f, parent.TransformVector(Vector3.up).magnitude);
+            int rows = Mathf.Max(1, Mathf.FloorToInt((Screen.height * 0.38f / scale - HeaderHeight) / LineHeight));
+            if (rowsPerColumn != rows) revision = -1;
+            rowsPerColumn = rows;
+            availableWidth = Mathf.Min(availableWidth, 285);
+        }
         bool resized = !Mathf.Approximately(width, availableWidth);
         if (resized)
         {
@@ -97,7 +109,7 @@ internal sealed class RecipePinsView : IDisposable
             }
             else DrawHud();
         }
-        float height = interactive ? HeaderHeight + Mathf.Min(visibleRows.Length, lines.Count) * LineHeight + Padding : 47;
+        float height = interactive ? HeaderHeight + Mathf.Min(visibleRows.Length, lines.Count) * LineHeight + Padding : hudHeight;
         ItemUi.TopLeft(root, left.x - parent.rect.xMin, parent.rect.yMax - bottom.y + Padding, width, height);
         return parent.TransformVector(Vector3.up * (height + Padding)).y;
     }
@@ -181,27 +193,44 @@ internal sealed class RecipePinsView : IDisposable
 
     private void DrawHud()
     {
-        title.text = MenuStyle.Translate($"Pinned · {pins.Ids.Count}", $"Закреплено · {pins.Ids.Count}");
-        title.color = ItemUi.Accent;
-        CraftingMenu.Put(title.rectTransform, 9, 2, 8, 21);
-        CraftingMenu.Put(hudStatus.rectTransform, 9, 22, 8, 21);
         pageNumber.enabled = false;
-        int missingCount = 0;
-        string first = null;
+        int count = 0;
         foreach (var material in pins.Plan.Total)
         {
             if (material.Ready) continue;
-            missingCount++;
-            first ??= Name(pins.Material(material.Name), material.Name) + " ×" + (material.Need - material.Have);
+            var label = HudRow(count++);
+            label.text = Name(pins.Material(material.Name), material.Name) + "  ×" + (material.Need - material.Have);
         }
-        if (first != null)
+        title.text = count > 0
+            ? MenuStyle.Translate($"Missing · {count}", $"Не хватает · {count}")
+            : MenuStyle.Translate($"Pinned · {pins.Ids.Count}", $"Закреплено · {pins.Ids.Count}");
+        title.color = ItemUi.Accent;
+        ItemUi.TopLeft(title.rectTransform, Padding, 0, width - Padding, HeaderHeight);
+        if (count == 0)
+            HudRow(count++).text = pins.Plan.Ready
+                ? MenuStyle.Translate("Materials ready", "Ресурсы собраны")
+                : MenuStyle.Translate("Check the plan in inventory", "Проверьте план в инвентаре");
+        for (int i = count; i < shortages.Count; i++) SetVisible(shortages[i], false);
+        hudHeight = HeaderHeight + Mathf.Min(count, rowsPerColumn) * LineHeight;
+        int columnCount = (count + rowsPerColumn - 1) / rowsPerColumn;
+        hudShadow.offsetMax = new Vector2(90 + width * (columnCount - 1), 44);
+    }
+
+    private TextMeshProUGUI HudRow(int index)
+    {
+        if (index == shortages.Count)
         {
-            if (missingCount > 1) first += $"  +{missingCount - 1}";
-            hudStatus.text = MenuStyle.Translate($"Missing {first}", $"Не хватает: {first}");
+            var row = Text(root, "MaterialShortage", pageNumber.font, 18);
+            row.enableAutoSizing = true;
+            row.fontSizeMin = 12;
+            row.fontSizeMax = 18;
+            shortages.Add(row);
         }
-        else hudStatus.text = pins.Plan.Ready
-            ? MenuStyle.Translate("Materials ready", "Ресурсы собраны")
-            : MenuStyle.Translate("Check the plan in inventory", "Проверьте план в инвентаре");
+        var label = shortages[index];
+        SetVisible(label, true);
+        ItemUi.TopLeft(label.rectTransform, Padding + index / rowsPerColumn * width,
+            HeaderHeight + index % rowsPerColumn * LineHeight, width - Padding, LineHeight);
+        return label;
     }
 
     private static void SetVisible(Component component, bool visible)
