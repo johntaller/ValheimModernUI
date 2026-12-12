@@ -1,0 +1,33 @@
+# Developing ValheimNewUI
+
+Install the .NET 10 SDK, Valheim and BepInEx. Run these commands from the repository root in PowerShell or a macOS shell.
+
+```sh
+dotnet build -c Release
+dotnet run --project tests/RecipePins
+dotnet run --project tests/UpdateNotice
+```
+
+The two test projects are console programs. RecipePins runs without the game. UpdateNotice uses Newtonsoft.Json from the game. The mod targets netstandard2.1 and references Valheim and BepInEx directly. Building leaves the game untouched. The output is `bin/Release/netstandard2.1/ValheimNewUI.dll`. For in-game testing, copy only this DLL into an isolated installation's `BepInEx/plugins` folder while the game is closed.
+
+## Finding game files
+
+The default Steam locations are `%ProgramFiles(x86)%\Steam\steamapps\common\Valheim` on Windows and `~/Library/Application Support/Steam/steamapps/common/Valheim` on macOS. For another library, set the game root for the current shell before running the commands above.
+
+```powershell
+$env:VALHEIM_GAME_DIR = 'D:\SteamLibrary\steamapps\common\Valheim'
+```
+
+```sh
+export VALHEIM_GAME_DIR="/Volumes/Games/SteamLibrary/steamapps/common/Valheim"
+```
+
+For a single build, `dotnet build -c Release "-p:GameDir=..."` takes precedence. The root contains `BepInEx/core` and either `valheim_Data/Managed` or `valheim.app/Contents/Resources/Data/Managed`. For split installations, pass `"-p:CoreDir=..."` and/or `"-p:ManagedDir=..."`. To inspect resolved paths, run `dotnet msbuild -getProperty:GameDir,ManagedDir,CoreDir`.
+
+## Location title shader
+
+The build embeds all `shaders/*.bundle` files. Windows uses `location-negative.standalonewindows64.bundle`, macOS uses `location-negative.standaloneosx.bundle`. Without a matching bundle the title uses its regular material. Check the target bundle before packaging. The Unity Editor is only needed when rebuilding a bundle.
+
+## Local multiplayer smoke test
+
+Read [.agents/skills/valheim-local-multiplayer/SKILL.md](.agents/skills/valheim-local-multiplayer/SKILL.md) before running the test. With Steam running, use `python tools/local-multiplayer/run.py` on Windows or `python3 tools/local-multiplayer/run.py` on macOS. The first run needs space for two game copies. Further runs reuse them and refresh the mod and harness DLLs. Only DEVBLACKT and DEVBLACKT2 in the isolated local DEVWORLD are allowed. Never copy or change other saves.

@@ -3,3 +3,14 @@ bin/
 obj/
 .DS_Store
 dist/
+/docs/
+/graphify-out/
+/AGENTS.md
+
+# Keep only the portable development tools in source control.
+!/tools/
+/tools/*
+!/tools/inspect/
+!/tools/local-multiplayer/
+!/tools/probe/
+__pycache__/
