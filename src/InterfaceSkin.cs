@@ -96,7 +96,7 @@ internal sealed class InterfaceSkin : IDisposable
         // The build menu, a teleport and a seat at the helm or on a bench all take over the screen centre.
         bool building = Hud.IsPieceSelectionVisible();
         bool busy = player && (player.IsTeleporting() || player.IsAttached() || player.IsAttachedToShip());
-        worldInteractions?.Refresh(player, visible && !covered && !inventoryOpen && !building && !busy);
+        worldInteractions?.Refresh(player, visible && !covered && !inventoryOpen && !building && !busy, theme.CookingTimerDistance);
         mapHud?.Refresh(player, visible && !mapOpen && !inventoryOpen, theme.CompassHighlightDistance,
             theme.CompassMarkerDistance);
         LifeNotices.Observe(player);

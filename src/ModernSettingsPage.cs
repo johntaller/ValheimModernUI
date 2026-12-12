@@ -161,6 +161,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         Add<float>(Theme, "CompassHighlightDistance", "Compass highlight distance (m)", "Подсветка меток компаса (м)");
         Add<float>(Theme, "CompassMarkerDistance", "Compass marker distance (m)", "Дальность меток компаса (м)");
         Add<float>(Theme, "PlayerDetectionDistance", "Player detection distance (m)", "Дальность обнаружения игроков (м)");
+        Add<float>(Theme, "CookingTimerDistance", "Cooking dials (0–100 m, 0 = off)", "Таймеры готовки (0–100 м, 0 = выкл.)");
         Add<float>(Theme, "LowHealthAlarm", "Low-health alarm threshold (0–1)", "Порог сигнала о низком здоровье (0–1)");
         Add<float>(Theme, "LowHealthVolume", "Low-health alarm volume (0–1)", "Громкость сигнала (0–1)");
         Add<string>(Theme, "Background", "HUD background color", "Цвет фона интерфейса");

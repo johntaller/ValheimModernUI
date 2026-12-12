@@ -1,0 +1,111 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+
+namespace ValheimNewUI;
+
+internal sealed class CookingDials
+{
+    private readonly RectTransform root;
+    private readonly Artwork art;
+    private readonly TMP_FontAsset font;
+    private readonly List<Piece> pieces = new();
+    private readonly List<Dial> pool = new();
+    private float nextScan, lastRange;
+
+    internal CookingDials(RectTransform parent, Artwork art, TMP_FontAsset font)
+    {
+        root = ItemUi.Rect(parent, "CookingDials");
+        ItemUi.Stretch(root, Vector2.zero, Vector2.zero);
+        this.art = art;
+        this.font = HudStyle.BrandFont(font);
+    }
+
+    internal void Refresh(Camera camera, Vector3 eye, float range, RectTransform card)
+    {
+        if (range != lastRange || Time.unscaledTime >= nextScan)
+        {
+            nextScan = Time.unscaledTime + 0.5f;
+            lastRange = range;
+            pieces.Clear();
+            if (range > 0) Piece.GetAllPiecesInRadius(eye, range, pieces);
+            int count = 0;
+            foreach (var piece in pieces)
+            {
+                if (!piece || !piece.TryGetComponent<CookingStation>(out var station) || !station.isActiveAndEnabled) continue;
+                var meal = InteractionProgress.Cooking(station, true);
+                if (meal.Text == null) continue;
+                if (count == pool.Count) pool.Add(new Dial(root, art, font));
+                pool[count++].Bind(station, meal);
+            }
+            for (int i = count; i < pool.Count; i++) pool[i].Hide();
+        }
+        foreach (var dial in pool) dial.Place(camera, root.rect, eye, range, card);
+    }
+
+    private sealed class Dial
+    {
+        private readonly RectTransform rect;
+        private readonly ProgressRing ring;
+        private readonly TextMeshProUGUI time;
+        private CookingStation station;
+
+        internal Dial(RectTransform root, Artwork art, TMP_FontAsset font)
+        {
+            rect = ItemUi.Rect(root, "CookingClock");
+            rect.sizeDelta = new Vector2(68, 68);
+            var disc = ItemUi.Image(rect, "Face", art["disc"]);
+            disc.color = new Color(0.06f, 0.10f, 0.11f, 0.9f);
+            ItemUi.Stretch(disc.rectTransform, Vector2.zero, Vector2.zero);
+            ring = ItemUi.Rect(rect, "Ring").gameObject.AddComponent<ProgressRing>();
+            ring.raycastTarget = false;
+            ItemUi.Stretch(ring.rectTransform, Vector2.zero, Vector2.zero);
+            time = ItemUi.Text(rect, "Remaining", font, 20, ItemUi.Ink);
+            time.alignment = TextAlignmentOptions.Center;
+            time.textWrappingMode = TextWrappingModes.NoWrap;
+            time.enableAutoSizing = true;
+            time.fontSizeMin = 12;
+            time.fontSizeMax = 20;
+            ItemUi.Stretch(time.rectTransform, new Vector2(7, 7), new Vector2(-7, -7));
+        }
+
+        internal void Bind(CookingStation source, InteractionProgress meal)
+        {
+            station = source;
+            ring.Set(meal.Fraction);
+            time.text = meal.Text;
+        }
+
+        internal void Hide()
+        {
+            station = null;
+            rect.gameObject.SetActive(false);
+        }
+
+        internal void Place(Camera camera, Rect area, Vector3 eye, float range, RectTransform card)
+        {
+            if (!station || !station.isActiveAndEnabled) { Hide(); return; }
+            var position = station.transform.position;
+            var top = position.y + 0.8f;
+            foreach (var slot in station.m_slots) if (slot) top = Mathf.Max(top, slot.position.y);
+            var point = camera.WorldToViewportPoint(new Vector3(position.x, top + 0.55f, position.z));
+            bool show = point.z > 0 && point.x > 0 && point.x < 1 && point.y > 0 && point.y < 1 &&
+                (position - eye).sqrMagnitude <= range * range;
+            if (rect.gameObject.activeSelf != show) rect.gameObject.SetActive(show);
+            if (!show) return;
+            Rect viewport = camera.rect;
+            var screen = new Vector2(area.xMin + area.width * (viewport.x + point.x * viewport.width),
+                area.yMin + area.height * (viewport.y + point.y * viewport.height));
+            // Keep the entire dial clear of the reticle and the interaction card.
+            if (card)
+            {
+                var bounds = card.rect;
+                var origin = (Vector2)card.localPosition;
+                if (Mathf.Abs(screen.x - origin.x) < bounds.width / 2 + 38 &&
+                    screen.y > origin.y - bounds.height - 38 && screen.y < origin.y + 105)
+                    screen.y = origin.y + 105;
+            }
+            rect.localPosition = screen;
+        }
+    }
+}
