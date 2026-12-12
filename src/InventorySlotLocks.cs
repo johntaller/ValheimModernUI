@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Reflection.Emit;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace ValheimNewUI;
+
+internal sealed class InventorySlotLocks
+{
+    internal const string Binding = "SecondaryAttack";
+    private const string SaveKey = "valheimnewui_locked_slots";
+    private const int SideRow = -1;
+    private static readonly AccessTools.FieldRef<InventoryGui, GameObject> Drag =
+        AccessTools.FieldRefAccess<InventoryGui, GameObject>("m_dragGo");
+
+    private readonly HashSet<Vector2i> locked = new();
+    private Player owner;
+    private int consumedFrame = -1;
+    internal static InventorySlotLocks Current;
+
+    internal void Refresh(Player player)
+    {
+        if (owner == player) return;
+        owner = player;
+        consumedFrame = -1;
+        locked.Clear();
+        if (!owner || !owner.TryGetUniqueKeyValue(SaveKey, out var saved)) return;
+        foreach (string value in saved.Split('|'))
+        {
+            int comma = value.IndexOf(',');
+            if (comma <= 0 ||
+                !int.TryParse(value.Substring(0, comma), NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
+                !int.TryParse(value.Substring(comma + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
+                x < 0 || y < SideRow || y == SideRow && x >= EquipmentInventory.QuickSlotCount) continue;
+            locked.Add(new Vector2i(x, y));
+        }
+    }
+
+    internal bool IsLocked(Inventory inventory, Vector2i position) =>
+        owner && inventory == owner.GetInventory() && Canonical(inventory, position, out var key) && locked.Contains(key);
+
+    internal static bool TryToggle(InventoryGui gui, InventoryGrid grid, Vector2i position)
+    {
+        var state = Current;
+        if (state == null || !state.owner || state.owner != Player.m_localPlayer || state.owner.IsDead() ||
+            !RecipePins.CanEdit(gui) || grid != gui.m_playerGrid || Drag(gui) ||
+            ZInput.IsExclusiveGamepadActive() || ZInput.IsTouchActive() || !ZInput.GetButtonDown(Binding)) return false;
+        var inventory = grid.GetInventory();
+        if (inventory != state.owner.GetInventory() || !Canonical(inventory, position, out var key)) return false;
+        if (state.consumedFrame == Time.frameCount) return true;
+        state.consumedFrame = Time.frameCount;
+        if (!state.locked.Remove(key)) state.locked.Add(key);
+        if (state.locked.Count == 0) state.owner.RemoveUniqueKeyValue(SaveKey);
+        else
+        {
+            var cells = state.locked.OrderBy(cell => cell.y).ThenBy(cell => cell.x)
+                .Select(cell => cell.x.ToString(CultureInfo.InvariantCulture) + "," + cell.y.ToString(CultureInfo.InvariantCulture));
+            state.owner.AddUniqueKeyValue(SaveKey, string.Join("|", cells));
+        }
+        return true;
+    }
+
+    private static bool Canonical(Inventory inventory, Vector2i position, out Vector2i key)
+    {
+        key = position;
+        if (inventory == null || position.x < 0 || position.x >= inventory.GetWidth() ||
+            position.y < 0 || position.y >= inventory.GetHeight() || position.y == EquipmentInventory.ReservedRow(inventory))
+            return false;
+        if (position.y != EquipmentInventory.QuickRow(inventory)) return true;
+        key.y = SideRow;
+        return position.x < EquipmentInventory.QuickSlotCount;
+    }
+
+    [HarmonyPatch(typeof(InventoryGui), "OnSelectedItem")]
+    private static class RemappedPrimary
+    {
+        private static bool Prefix(InventoryGui __instance, InventoryGrid grid, Vector2i pos, InventoryGrid.Modifier mod) =>
+            mod != InventoryGrid.Modifier.Select || !TryToggle(__instance, grid, pos);
+    }
+
+    [HarmonyPatch(typeof(Inventory), nameof(Inventory.StackAll))]
+    private static class AutoDeposit
+    {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            var all = AccessTools.Method(typeof(Inventory), nameof(Inventory.GetAllItems));
+            var unlocked = AccessTools.Method(typeof(AutoDeposit), nameof(ItemsToTransfer));
+            foreach (var instruction in instructions)
+            {
+                if (instruction.Calls(all))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = unlocked;
+                }
+                yield return instruction;
+            }
+        }
+
+        private static List<ItemDrop.ItemData> ItemsToTransfer(Inventory inventory)
+        {
+            var items = inventory.GetAllItems();
+            var state = Current;
+            if (state == null || state.locked.Count == 0 || !state.owner ||
+                state.owner != Player.m_localPlayer || state.owner.GetInventory() != inventory) return items;
+            // Keep the source inventory intact while Valheim runs its usual stack merge,
+            // ownership checks, inventory notifications and partial-stack handling.
+            return items.FindAll(item => !state.IsLocked(inventory, item.m_gridPos));
+        }
+    }
+}
+
+internal sealed class SlotLockBadge : MaskableGraphic
+{
+    internal static SlotLockBadge Create(RectTransform slot, float scale = 1)
+    {
+        var rect = ItemUi.Rect(slot, "SlotLock");
+        rect.anchorMin = rect.anchorMax = new Vector2(1, 0.5f);
+        rect.pivot = new Vector2(1, 0.5f);
+        rect.anchoredPosition = new Vector2(-2, 0);
+        rect.sizeDelta = Vector2.one * (15 * scale);
+        var badge = rect.gameObject.AddComponent<SlotLockBadge>();
+        badge.color = new Color32(184, 231, 210, 255);
+        badge.raycastTarget = false;
+        badge.enabled = false;
+        return badge;
+    }
+
+    internal void Show(bool visible, Image teleport = null)
+    {
+        enabled = visible;
+        if (!visible || !teleport) return;
+        var slot = (RectTransform)rectTransform.parent;
+        bool overlaps = false;
+        if (teleport.isActiveAndEnabled)
+        {
+            Bounds bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(slot, teleport.rectTransform);
+            float right = slot.rect.xMax - 2;
+            float halfHeight = rectTransform.rect.height * 0.5f;
+            overlaps = bounds.max.x > right - rectTransform.rect.width && bounds.min.x < right &&
+                bounds.max.y > -halfHeight && bounds.min.y < halfHeight;
+        }
+        var anchor = new Vector2(overlaps ? 0 : 1, 0.5f);
+        if (rectTransform.anchorMin == anchor) return;
+        rectTransform.anchorMin = rectTransform.anchorMax = rectTransform.pivot = anchor;
+        rectTransform.anchoredPosition = new Vector2(overlaps ? 2 : -2, 0);
+    }
+
+    protected override void OnPopulateMesh(VertexHelper mesh)
+    {
+        mesh.Clear();
+        var bounds = GetPixelAdjustedRect();
+        Quad(0, 0, 15, 15, new Color32(15, 30, 30, 242));
+        Quad(4, 7, 6, 12, color);
+        Quad(9, 7, 11, 12, color);
+        Quad(5, 11, 10, 13, color);
+        Quad(2.5f, 2, 12.5f, 8, color);
+        Quad(6.6f, 3.6f, 8.4f, 6.1f, new Color32(15, 30, 30, 255));
+
+        void Quad(float x0, float y0, float x1, float y1, Color tint)
+        {
+            int start = mesh.currentVertCount;
+            mesh.AddVert(Point(x0, y0), tint, Vector2.zero);
+            mesh.AddVert(Point(x0, y1), tint, Vector2.zero);
+            mesh.AddVert(Point(x1, y1), tint, Vector2.zero);
+            mesh.AddVert(Point(x1, y0), tint, Vector2.zero);
+            mesh.AddTriangle(start, start + 1, start + 2);
+            mesh.AddTriangle(start + 2, start + 3, start);
+        }
+
+        Vector3 Point(float x, float y) => new(bounds.xMin + x * bounds.width / 15, bounds.yMin + y * bounds.height / 15);
+    }
+}

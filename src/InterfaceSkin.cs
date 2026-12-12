@@ -42,7 +42,7 @@ internal sealed class InterfaceSkin : IDisposable
         onlinePlayers = new OnlinePlayers(worldRoot, art, hud.m_healthText.font, cards);
         var hotbar = hud.m_rootObject.GetComponentInChildren<HotkeyBar>(true);
         if (hotbar && hotbar.m_elementPrefab && hud.m_healthText)
-            items = new ItemInterface(hotbar, art, hud.m_healthText.font, onlinePlayers);
+            items = new ItemInterface(hud, hotbar, art, hud.m_healthText.font, onlinePlayers);
 
         worldInteractions = new WorldInteractionHud(hud, canvas, worldRoot, art);
         mapHud = new MapHud(hud, worldRoot, art);
@@ -89,7 +89,7 @@ internal sealed class InterfaceSkin : IDisposable
             theme.CompassMarkerDistance);
         LifeNotices.Observe(player);
         onlinePlayers?.Refresh(player, visible && !covered && !inventoryOpen, theme.PlayerDetectionDistance);
-        items?.Refresh(inventory, player, visible && !covered && !inventoryOpen && !building);
+        items?.Refresh(inventory, player, visible && !covered && !inventoryOpen && !building, building);
         combat?.Refresh(player, visible && !covered && !inventoryOpen && !building && !(player && player.IsTeleporting()));
         notifications?.Refresh(covered);
         actionProgress?.Refresh(hud, player, visible && !covered);

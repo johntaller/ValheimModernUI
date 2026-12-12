@@ -17,7 +17,9 @@ internal sealed class ItemInterface : IDisposable
     private readonly TMP_FontAsset font;
     private readonly OnlinePlayers players;
     private readonly RecipePins pins = new();
+    private readonly InventorySlotLocks locks = new();
     private readonly RecipePinsView hudPins;
+    private readonly BuildPlanner buildPlanner;
     private readonly QuickSlot[] quickSlots = new QuickSlot[QuickSlots];
     private readonly QuickSlot[] sideSlots = new QuickSlot[EquipmentInventory.QuickSlotCount];
     private float nextBindingLabels;
@@ -30,13 +32,16 @@ internal sealed class ItemInterface : IDisposable
     private InventoryPanel panel;
     private CraftingMenu crafting;
 
-    internal ItemInterface(HotkeyBar hotbar, Artwork art, TMP_FontAsset font, OnlinePlayers players)
+    internal ItemInterface(Hud hud, HotkeyBar hotbar, Artwork art, TMP_FontAsset font, OnlinePlayers players)
     {
         this.hotbar = hotbar;
         hotbarRoot = (RectTransform)hotbar.transform;
         this.art = art;
         this.font = font;
         this.players = players;
+        PinCompletion.Current = pins;
+        InventorySlotLocks.Current = locks;
+        buildPlanner = BuildPlanner.Create(hud, pins, art, font);
         var template = (RectTransform)hotbar.m_elementPrefab.transform;
         float pitch = hotbar.m_elementSpace;
         Vector2 size = template.rect.size;
@@ -65,9 +70,11 @@ internal sealed class ItemInterface : IDisposable
         hudPins = new RecipePinsView(hotbarRoot, "NewUI_HudRecipePins", pins, art, font);
     }
 
-    internal void Refresh(InventoryGui gui, Player player, bool showHudPins)
+    internal void Refresh(InventoryGui gui, Player player, bool showHudPins, bool showBuildPlanner)
     {
         pins.Refresh(player);
+        locks.Refresh(player);
+        buildPlanner?.Refresh(player, showBuildPlanner);
         if (panel != null && (!gui || panel.Gui != gui)) ReleasePanel();
         if (crafting != null && (!gui || crafting.Gui != gui)) ReleaseCrafting();
         if (crafting == null && gui && gui.m_crafting && gui.m_info && gui.m_recipeListRoot)
@@ -114,7 +121,8 @@ internal sealed class ItemInterface : IDisposable
         {
             var slot = quickSlots[i];
             var input = open ? panel.GetQuickTarget(i) : null;
-            slot.Refresh(inventory?.GetItemAt(i, 0), player, bindings, input);
+            slot.Refresh(inventory?.GetItemAt(i, 0), player, bindings, input,
+                locks.IsLocked(inventory, new Vector2i(i, 0)));
         }
         if (sides)
         {
@@ -126,7 +134,8 @@ internal sealed class ItemInterface : IDisposable
             }
             for (int i = 0; i < sideSlots.Length; i++)
                 sideSlots[i].Refresh(EquipmentInventory.QuickItem(inventory, i), player, bindings,
-                    open ? panel.GetSideTarget(i) : null);
+                    open ? panel.GetSideTarget(i) : null,
+                    locks.IsLocked(inventory, new Vector2i(i, EquipmentInventory.QuickRow(inventory))));
         }
 
         // Native buttons still handle the HUD gamepad/touch controls. Mirror
@@ -164,7 +173,10 @@ internal sealed class ItemInterface : IDisposable
 
     public void Dispose()
     {
+        if (PinCompletion.Current == pins) PinCompletion.Current = null;
+        if (InventorySlotLocks.Current == locks) InventorySlotLocks.Current = null;
         hudPins.Dispose();
+        buildPlanner?.Dispose();
         ReleaseCrafting();
         ReleasePanel();
         foreach (var entry in nativeQuickSlots.Values) entry.Hidden.Restore();
@@ -200,6 +212,7 @@ internal sealed class ItemInterface : IDisposable
         private readonly TextMeshProUGUI binding, amount, cheated;
         private readonly ItemQualityBadge quality;
         private readonly bool compact;
+        private readonly SlotLockBadge slotLock;
         private ItemDrop.ItemData lastItem;
         private int lastStack = -1;
 
@@ -252,6 +265,7 @@ internal sealed class ItemInterface : IDisposable
             if (compact) cheated.fontSize = 15;
             quality = new ItemQualityBadge(Rect, art, font, null, icon);
             edge = MakeDurability(Rect);
+            slotLock = SlotLockBadge.Create(Rect, compact ? 0.8f : 1);
         }
 
         internal void SetVisible(bool value)
@@ -264,8 +278,9 @@ internal sealed class ItemInterface : IDisposable
             if (binding.text != key) binding.text = key;
         }
 
-        internal void Refresh(ItemDrop.ItemData item, Player player, bool bindings, InventoryElement target)
+        internal void Refresh(ItemDrop.ItemData item, Player player, bool bindings, InventoryElement target, bool isLocked)
         {
+            slotLock.Show(isLocked);
             binding.enabled = bindings;
             icon.enabled = item != null;
             if (item != lastItem)
@@ -562,6 +577,8 @@ internal sealed class ItemInterface : IDisposable
                     eventSystem.RaycastAll(pointer, hits);
                     if (hits.Count > 0) found = hits[0].gameObject.GetComponentInParent<InventoryElement>();
                     hits.Clear();
+                    if (found && cells.TryGetValue(found, out var hovered))
+                        InventorySlotLocks.TryToggle(Gui, hovered.Grid, found.Position);
                 }
                 if (pointerCell != found)
                 {
@@ -638,7 +655,8 @@ internal sealed class ItemInterface : IDisposable
                 bool side = playerGrid && equipmentRow >= 0 && position.y == equipmentRow + 1;
                 if (!cells.TryGetValue(element, out var slot))
                 {
-                    slot = new BagSlot(element, grid, art, font, quick || side ? rowHost : null, equipped ? equipment : null);
+                    slot = new BagSlot(element, grid, art, font, quick || side ? rowHost : null,
+                        equipped ? equipment : null, playerGrid && !equipped);
                     cells.Add(element, slot);
                     if (quick) row[position.x] = slot;
                     if (equipped) gear[position.x] = slot;
@@ -853,6 +871,9 @@ internal sealed class ItemInterface : IDisposable
         private readonly bool amountRaycast;
         private readonly DurabilityEdge edge;
         private readonly TextMeshProUGUI cheated;
+        private readonly SlotLockBadge slotLock;
+
+        internal InventoryGrid Grid => dropTarget.Grid;
 
         internal bool IsDetached => originalParent != null;
 
@@ -866,7 +887,7 @@ internal sealed class ItemInterface : IDisposable
         }
 
         internal BagSlot(InventoryElement element, InventoryGrid grid, Artwork art, TMP_FontAsset font, RectTransform rowHost,
-            EquipmentPanel equipment)
+            EquipmentPanel equipment, bool showLock)
         {
             Element = element;
             rect = (RectTransform)Element.transform;
@@ -936,6 +957,7 @@ internal sealed class ItemInterface : IDisposable
             cheated = MakeCheatBadge(rect, font, hotbar: false);
             quality = new ItemQualityBadge(rect, art, font, element.m_quality, element.m_icon);
             edge = MakeDurability(rect);
+            if (showLock) slotLock = SlotLockBadge.Create(rect);
         }
 
         // Cells of the quick slot row past the third slot are not shown anywhere.
@@ -948,6 +970,8 @@ internal sealed class ItemInterface : IDisposable
         internal void Refresh(ItemDrop.ItemData item)
         {
             cheated.enabled = item?.m_cheated == true;
+            if (slotLock) slotLock.Show(InventorySlotLocks.Current?.IsLocked(Grid.GetInventory(), Element.Position) == true,
+                Element.m_noteleport);
             quality.Refresh(item);
             edge.SetItem(item);
         }
@@ -985,6 +1009,7 @@ internal sealed class ItemInterface : IDisposable
             quality?.Dispose();
             ItemUi.Destroy(fallbackFace);
             ItemUi.Destroy(cheated);
+            ItemUi.Destroy(slotLock);
             ItemUi.Destroy(edge);
         }
     }
