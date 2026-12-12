@@ -150,20 +150,22 @@ internal sealed class HotbarLock
         var face = ItemUi.Image(parent, "NewUI_HotbarLock", art["slot"]);
         face.raycastTarget = true;
         rect = face.rectTransform;
-        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * 0.5f;
-        rect.sizeDelta = Vector2.one * 32;
+        rect.anchorMin = rect.anchorMax = Vector2.one * 0.5f;
+        rect.pivot = Vector2.one;
+        rect.sizeDelta = Vector2.one * (32f / 1.5f);
         button = face.gameObject.AddComponent<Button>();
         button.targetGraphic = face;
         button.onClick.AddListener(() => InventorySlotLocks.Current?.ToggleHotbar(gui));
         icon = SlotLockBadge.Create(rect);
-        ItemUi.Stretch(icon.rectTransform, Vector2.one * 2, -Vector2.one * 2);
+        var inset = rect.sizeDelta / 16;
+        ItemUi.Stretch(icon.rectTransform, inset, -inset);
         icon.enabled = true;
     }
 
     internal void Refresh(RectTransform first, bool blocked)
     {
-        var edge = first.TransformPoint(new Vector2(first.rect.xMin, first.rect.center.y));
-        rect.position = edge - first.TransformVector(Vector3.right * 22);
+        var edge = first.TransformPoint(new Vector2(first.rect.xMin, first.rect.yMax));
+        rect.position = edge - first.TransformVector(Vector3.right * 6);
         button.interactable = !blocked && RecipePins.CanEdit(gui);
         bool locked = InventorySlotLocks.Current?.HotbarLocked == true;
         icon.SetOpen(!locked);
