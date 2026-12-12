@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Linq;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
@@ -44,8 +45,6 @@ internal sealed class LorePage
     private readonly TextMeshProUGUI heading, body;
     private int revision;
     private readonly Image illustration;
-    private readonly HashSet<string> materialIds = new(StringComparer.Ordinal);
-    private ObjectDB catalog;
     private readonly Button markRead;
     private readonly TMP_Text[] labels = new TMP_Text[4];
     private readonly GoldFrame[] frames = new GoldFrame[4];
@@ -125,6 +124,13 @@ internal sealed class LorePage
         if (revision != NewDiscoveries.Revision)
         {
             UpdateCounts();
+            if (unseen[(int)section].Count > 0 &&
+                entries.Count(e => e.Highlight && e.Highlight.gameObject.activeSelf && NewDiscoveries.Has(e.Id))
+                    != unseen[(int)section].Count)
+            {
+                Populate();
+                return;
+            }
             foreach (var e in entries)
                 if (e.Highlight && !NewDiscoveries.Has(e.Id)) e.Highlight.gameObject.SetActive(false);
         }
@@ -171,7 +177,7 @@ internal sealed class LorePage
         index.SetHeight(entries.Count * 48, true);
         int start = entries.FindIndex(e => e.Id == selections[(int)section]);
         Show(entries.Count == 0 ? -1 : Mathf.Max(0, start));
-        if (start > 0) index.EnsureVisible(rowButtons[start].rectTransform);
+        if (start > 0 && unseen[(int)section].Count == 0) index.EnsureVisible(rowButtons[start].rectTransform);
     }
 
     private void PopulateTexts()
@@ -185,21 +191,11 @@ internal sealed class LorePage
     private void UpdateCounts()
     {
         foreach (var group in unseen) group.Clear();
-        var db = ObjectDB.instance;
-        if (db && db != catalog)
-        {
-            catalog = db;
-            materialIds.Clear();
-            foreach (var prefab in db.m_items)
-                if (prefab && prefab.TryGetComponent<ItemDrop>(out var drop)
-                    && drop.m_itemData.m_shared.m_itemType == ItemDrop.ItemData.ItemType.Material)
-                    materialIds.Add("item:" + drop.m_itemData.m_shared.m_name);
-        }
         foreach (var id in NewDiscoveries.Unread)
         {
             var group = id.StartsWith("text:", StringComparison.Ordinal) ? Section.Texts
                 : id.StartsWith("building:", StringComparison.Ordinal) ? Section.Building
-                : materialIds.Contains(id) ? Section.Materials : Section.Items;
+                : NewDiscoveries.IsMaterial(id) ? Section.Materials : Section.Items;
             unseen[(int)group].Add(id);
         }
         revision = NewDiscoveries.Revision;
@@ -258,7 +254,7 @@ internal sealed class LorePage
             var type = shared.m_itemType;
             bool material = type == ItemDrop.ItemData.ItemType.Material;
             if ((section == Section.Materials) != material || type == ItemDrop.ItemData.ItemType.Trophy ||
-                !player.IsMaterialKnown(shared.m_name) && !player.IsRecipeKnown(shared.m_name) ||
+                !NewDiscoveries.KnownItem(player, shared.m_name) ||
                 !seen.Add(shared.m_name)) continue;
             Add("item:" + shared.m_name, shared.m_name, JournalUi.Local(shared.m_description), item.GetIcon());
         }
@@ -404,7 +400,9 @@ internal static class LoreDiscoveries
         {
             if (!__state) return;
             string name = recipe.m_item.m_itemData.m_shared.m_name;
-            if (__instance.IsRecipeKnown(name)) Record(__instance, "item:" + name);
+            if (!__instance.IsRecipeKnown(name)) return;
+            Record(__instance, "item:" + name);
+            NewDiscoveries.RecipeKnown(__instance, "item:" + name);
         }
     }
 }

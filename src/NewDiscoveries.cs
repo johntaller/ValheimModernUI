@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using HarmonyLib;
 
 namespace ValheimNewUI;
 
@@ -15,21 +16,73 @@ internal static class NewDiscoveries
     private static string stored;
     internal static int Revision { get; private set; }
 
-    internal static IEnumerable<string> Unread
+    private static readonly HashSet<string> visible = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> catalog = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> materials = new(StringComparer.Ordinal);
+    private static ObjectDB database;
+    private static int checkedRevision = -1;
+
+    internal static bool IsMaterial(string id) => materials.Contains(id);
+    internal static bool KnownItem(Player player, string name) =>
+        player.IsMaterialKnown(name) || player.IsRecipeKnown(name);
+
+    internal static IEnumerable<string> Unread => Visible();
+    internal static int Count => Visible().Count;
+
+    // Unread flags can outlive a knowledge reset or a removed mod. Never advertise
+    // a record the character cannot open, and retain its flag until rediscovery.
+    private static HashSet<string> Visible()
     {
-        get
+        Sync();
+        var db = ObjectDB.instance;
+        if (checkedRevision == Revision && database == db) return visible;
+        visible.Clear();
+        if (!owner || !db) return visible;
+        if (database != db)
         {
-            Sync();
-            return unread;
+            database = db;
+            catalog.Clear();
+            materials.Clear();
+            foreach (var prefab in db.m_items)
+            {
+                if (!prefab || !prefab.TryGetComponent<ItemDrop>(out var drop)) continue;
+                var shared = drop.m_itemData.m_shared;
+                string id = "item:" + shared.m_name;
+                if (shared.m_itemType != ItemDrop.ItemData.ItemType.Trophy) catalog.Add(id);
+                if (shared.m_itemType == ItemDrop.ItemData.ItemType.Material) materials.Add(id);
+                if (!shared.m_buildPieces) continue;
+                foreach (var obj in shared.m_buildPieces.m_pieces)
+                    if (obj && obj.TryGetComponent<Piece>(out var piece) && piece.m_enabled)
+                        catalog.Add("building:" + piece.m_name);
+            }
         }
+        checkedRevision = Revision;
+        bool texts = false;
+        foreach (var id in unread)
+        {
+            if (id.StartsWith("text:", StringComparison.Ordinal)) texts = true;
+            else if (catalog.Contains(id) && (id.StartsWith("item:", StringComparison.Ordinal)
+                ? KnownItem(owner, id.Substring(5)) : owner.IsRecipeKnown(id.Substring(9))))
+                visible.Add(id);
+        }
+        if (texts)
+            foreach (var pair in owner.GetKnownTexts())
+                if (unread.TryGetValue("text:" + pair.Key, out string id)) visible.Add(id);
+        return visible;
     }
 
-    internal static int Count
+    [HarmonyPatch]
+    private static class KnowledgeReset
     {
-        get
+        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
         {
-            Sync();
-            return unread.Count;
+            yield return AccessTools.Method(typeof(Player), nameof(Player.ResetCharacterKnownItems));
+            yield return AccessTools.Method(typeof(Player), nameof(Player.ResetCharacter));
+        }
+
+        private static void Postfix(Player __instance)
+        {
+            if (__instance == Player.m_localPlayer) Revision++;
         }
     }
 
@@ -51,7 +104,7 @@ internal static class NewDiscoveries
     internal static bool Has(string id)
     {
         Sync();
-        return unread.Contains(id);
+        return Visible().Contains(id);
     }
 
     private static bool Add(string id)
@@ -66,11 +119,17 @@ internal static class NewDiscoveries
         if (item != null && itemIds.TryGetValue(item.m_shared.m_name, out var id)) Read(id);
     }
 
+    internal static void RecipeKnown(Player player, string id)
+    {
+        if (player == owner && unread.Contains(id)) Revision++;
+    }
+
     internal static void Record(Player player, string id)
     {
         if (player != Player.m_localPlayer) return;
         Sync();
         if (Add(id)) Save();
+        else Revision++;
     }
 
     internal static void ReadSection(HashSet<string> ids)
@@ -106,7 +165,7 @@ internal static class NewDiscoveries
 
     internal static void Slot(ref GoldFrame frame, Transform parent, ItemDrop.ItemData item)
     {
-        bool show = item != null && itemIds.ContainsKey(item.m_shared.m_name);
+        bool show = item != null && itemIds.TryGetValue(item.m_shared.m_name, out var id) && Has(id);
         if (show && !frame) frame = GoldFrame.Create(parent, true);
         if (frame && frame.gameObject.activeSelf != show) frame.gameObject.SetActive(show);
     }
