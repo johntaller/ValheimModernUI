@@ -9,6 +9,8 @@ var tests = new (string Name, Action Run)[]
     (nameof(AlternativeAllocationCanBacktrack), AlternativeAllocationCanBacktrack),
     (nameof(OneCraftCannotMixQualities), OneCraftCannotMixQualities),
     (nameof(MultipleCraftsCanUseDifferentQualities), MultipleCraftsCanUseDifferentQualities),
+    (nameof(IndependentChoicesDoNotExhaustBudget), IndependentChoicesDoNotExhaustBudget),
+    (nameof(LargeTotalsStayAccurate), LargeTotalsStayAccurate),
     (nameof(UnavailableRecipeIsNotMaterialReady), UnavailableRecipeIsNotMaterialReady)
 };
 foreach (var (name, run) in tests)
@@ -73,6 +75,25 @@ static void MultipleCraftsCanUseDifferentQualities()
     var plan = RecipePinPlan.Calculate(new[] { cost, cost }, (_, _) => 2);
     Check(plan.Ready, "separate crafts can use separate qualities");
     CheckMaterial(plan.Total.Single(), "fish", 4, 4);
+}
+
+static void IndependentChoicesDoNotExhaustBudget()
+{
+    var shared = new RecipePinCost(true, new[] { new PinIngredient("fish", 2), new PinIngredient("meat", 2) });
+    var limited = new RecipePinCost(true, new[] { new PinIngredient("fish", 2), new PinIngredient("berries", 2) });
+    var independent = Enumerable.Range(0, 20).Select(i =>
+        new RecipePinCost(false, new[] { new PinIngredient($"item{i}", 1, 2) }));
+    var plan = RecipePinPlan.Calculate(new[] { shared }.Concat(independent).Append(limited).ToArray(),
+        (name, _) => name == "berries" ? 0 : 2);
+    Check(plan.Ready, "independent qualities must not prevent reallocating fish");
+}
+
+static void LargeTotalsStayAccurate()
+{
+    var ingredient = new PinIngredient("wood", int.MaxValue);
+    var cost = new RecipePinCost(false, new[] { ingredient, ingredient });
+    var plan = RecipePinPlan.Calculate(new[] { cost }, (_, _) => int.MaxValue);
+    Check(!plan.Ready && plan.Total.Single().Need == 2L * int.MaxValue, "sum must fit large recipes");
 }
 
 static void UnavailableRecipeIsNotMaterialReady()
