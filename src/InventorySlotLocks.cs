@@ -38,29 +38,29 @@ internal sealed class InventorySlotLocks
                 !int.TryParse(value.Substring(comma + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
                 x < 0 || y < SideRow || y == SideRow && x >= EquipmentInventory.QuickSlotCount) continue;
             var cell = new Vector2i(x, y);
-            if (IsHotbar(cell)) HotbarLocked = true;
+            if (UsesHotbarLock(cell)) HotbarLocked = true;
             locked.Add(cell);
         }
     }
 
-    // Older saves can have individual hotbar cells locked. Keep those items protected.
+    // Older saves can have individual hotbar or quick slots locked. Keep those items protected.
     internal bool HotbarLocked { get; private set; }
 
     internal void ToggleHotbar(InventoryGui gui)
     {
         if (!owner || owner != Player.m_localPlayer || owner.IsDead() || Drag(gui) || !RecipePins.CanEdit(gui)) return;
         HotbarLocked = !HotbarLocked;
-        locked.RemoveWhere(cell => IsHotbar(cell));
+        locked.RemoveWhere(UsesHotbarLock);
         if (HotbarLocked) locked.Add(new Vector2i(0, 0));
         Save();
     }
 
-    private static bool IsHotbar(Vector2i cell) =>
-        cell.y == 0 && cell.x >= 0 && cell.x < ItemInterface.QuickSlots;
+    private static bool UsesHotbarLock(Vector2i cell) =>
+        cell.y == SideRow || (cell.y == 0 && cell.x >= 0 && cell.x < ItemInterface.QuickSlots);
 
     internal bool IsLocked(Inventory inventory, Vector2i position) =>
         owner && inventory == owner.GetInventory() && Canonical(inventory, position, out var key) &&
-        (IsHotbar(key) ? HotbarLocked : locked.Contains(key));
+        (UsesHotbarLock(key) ? HotbarLocked : locked.Contains(key));
 
     internal static bool TryToggle(InventoryGui gui, InventoryGrid grid, Vector2i position)
     {
@@ -69,7 +69,7 @@ internal sealed class InventorySlotLocks
             !RecipePins.CanEdit(gui) || grid != gui.m_playerGrid || Drag(gui) ||
             ZInput.IsExclusiveGamepadActive() || ZInput.IsTouchActive() || !ZInput.GetButtonDown(Binding)) return false;
         var inventory = grid.GetInventory();
-        if (inventory != state.owner.GetInventory() || !Canonical(inventory, position, out var key) || IsHotbar(key)) return false;
+        if (inventory != state.owner.GetInventory() || !Canonical(inventory, position, out var key) || UsesHotbarLock(key)) return false;
         if (state.consumedFrame == Time.frameCount) return true;
         state.consumedFrame = Time.frameCount;
         if (!state.locked.Remove(key)) state.locked.Add(key);
@@ -167,8 +167,9 @@ internal sealed class HotbarLock
     internal void ShowTooltip(ItemTooltip tooltip) =>
         tooltip.RefreshInfo(null, MenuStyle.Translate("Hotbar lock", "Блокировка хотбара"),
             MenuStyle.Translate(
-                "When the hotbar is locked, quick stacking skips hotbar items.",
-                "Если замок закрыт, быстрое складывание не переносит предметы с хотбара в хранилище."), null, ZInput.pointerPosition);
+                "When locked, quick stacking skips items in the hotbar and quick slots.",
+                "Если замок закрыт, быстрое складывание не переносит в хранилище предметы с хотбара и из быстрых слотов."),
+            null, ZInput.pointerPosition);
 
     internal void Refresh(RectTransform first, bool blocked)
     {
@@ -183,13 +184,13 @@ internal sealed class HotbarLock
 
 internal sealed class SlotLockBadge : MaskableGraphic
 {
-    internal static SlotLockBadge Create(RectTransform slot, float scale = 1)
+    internal static SlotLockBadge Create(RectTransform slot)
     {
         var rect = ItemUi.Rect(slot, "SlotLock");
         rect.anchorMin = rect.anchorMax = new Vector2(1, 0.5f);
         rect.pivot = new Vector2(1, 0.5f);
         rect.anchoredPosition = new Vector2(-2, 0);
-        rect.sizeDelta = Vector2.one * (15 * scale);
+        rect.sizeDelta = Vector2.one * 15;
         var badge = rect.gameObject.AddComponent<SlotLockBadge>();
         badge.color = new Color32(184, 231, 210, 255);
         badge.raycastTarget = false;
