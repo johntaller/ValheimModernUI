@@ -6,6 +6,12 @@ namespace ValheimNewUI;
 
 internal static class HudStyle
 {
+    // Some built-in fonts lack U+2026. TMP would log a warning for every
+    // label and change that label to Truncate on its first layout.
+    internal static TextOverflowModes ClippedText(TMP_Text label) =>
+        label.font && label.font.HasCharacter('\u2026', true, false)
+            ? TextOverflowModes.Ellipsis : TextOverflowModes.Truncate;
+
     internal static TMP_FontAsset DisplayFont(TMP_FontAsset fallback)
     {
         var button = Menu.instance ? Menu.instance.m_continueButton : null;
@@ -32,6 +38,9 @@ internal static class HudStyle
 
     private static void FindBrand()
     {
+        // Destroyed Unity assets still hold a managed reference and block ??=.
+        if (!brand) brand = null;
+        if (!brandLight) brandLight = null;
         foreach (var font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
         {
             if (!font) continue;

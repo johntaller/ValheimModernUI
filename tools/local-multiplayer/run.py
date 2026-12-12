@@ -1,4 +1,5 @@
 """Build, reuse and verify the two private Valheim QA clients."""
+import argparse
 import re
 import socket
 from pathlib import Path
@@ -93,14 +94,14 @@ def deploy():
             shutil.copy2(ROOT / project / "bin/Release/netstandard2.1" / dll, dest)
 
 
-def launch(role):
+def launch(role, solo=False):
     folder = PAIR / role
     (folder / "qa-saves/quit").unlink(missing_ok=True)
     log = folder / "BepInEx/LogOutput.log"
     check_path(log)
     log.unlink(missing_ok=True)
     cmd = [str(folder / EXE)] if WIN else ["/bin/bash", "./start_game_bepinex.sh"]
-    cmd += ["-newui-local-" + role, "-savedir", str(folder / "qa-saves"),
+    cmd += ["-newui-local-" + ("solo" if solo else role), "-savedir", str(folder / "qa-saves"),
             "-logFile", str(folder / "player.log"), "-screen-fullscreen", "0",
             "-screen-width", "960", "-screen-height", "540", "-force-d3d11" if WIN else "-force-metal"]
     print("Launching", role, flush=True)
@@ -124,7 +125,7 @@ def wait_for(processes, role, marker, timeout=420):
     raise SystemExit(f"Timeout waiting for {marker}. See {log}")
 
 
-def run():
+def run(solo=False):
     # Keep one launcher in control through both game shutdowns.
     with socket.socket() as lock:
         try:
@@ -134,19 +135,22 @@ def run():
                 port.bind(("127.0.0.1", 24679))
         except OSError as error:
             raise SystemExit(f"Another run or occupied QA port: {error}")
-        run_pair()
+        run_clients(solo)
 
 
-def run_pair():
+def run_clients(solo):
     prepare()
     deploy()
     processes = {}
     try:
-        processes["host"] = launch("host")
+        processes["host"] = launch("host", solo)
         wait_for(processes, "host", "QA spawned DEVBLACKT in DEVWORLD")
-        processes["client"] = launch("client")
-        for role, name in zip(ROLES, ("DEVBLACKT", "DEVBLACKT2")):
-            wait_for(processes, role, f"QA verified {name} in DEVWORLD with both players")
+        if solo:
+            wait_for(processes, "host", "QA verified DEVBLACKT in DEVWORLD solo with HUD and inventory")
+        else:
+            processes["client"] = launch("client")
+            for role, name in zip(ROLES, ("DEVBLACKT", "DEVBLACKT2")):
+                wait_for(processes, role, f"QA verified {name} in DEVWORLD with both players")
 
     finally:
         failures = []
@@ -161,11 +165,13 @@ def run_pair():
                 failures.append(f"{role} exit code {process.returncode}")
         if failures:
             raise SystemExit(", ".join(failures))
-    for role in ROLES:
+    for role in processes:
         log = (PAIR / role / "player.log").read_text(errors="replace")
         require("Exception:" not in log, f"Exception in {role}/player.log")
     print("PASS", flush=True)
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--solo", action="store_true", help="Check HUD and inventory with one isolated client")
+    run(parser.parse_args().solo)
