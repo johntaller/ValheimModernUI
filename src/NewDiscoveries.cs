@@ -15,6 +15,9 @@ internal static class NewDiscoveries
     private static Player owner;
     private static string stored;
     internal static int Revision { get; private set; }
+    internal static int Announcements { get; private set; }
+
+    internal static void Announce() => Announcements++;
 
     private static readonly HashSet<string> visible = new(StringComparer.Ordinal);
     private static readonly HashSet<string> catalog = new(StringComparer.Ordinal);
@@ -127,6 +130,7 @@ internal static class NewDiscoveries
     internal static void Record(Player player, string id)
     {
         if (player != Player.m_localPlayer) return;
+        Announce();
         Sync();
         if (Add(id)) Save();
         else Revision++;

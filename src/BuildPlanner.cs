@@ -23,8 +23,6 @@ internal sealed class BuildPlanner : IDisposable
     private readonly RectTransform bar, ui, panel, actions;
     private readonly Vector2 originalPosition;
     private readonly Vector3 originalScale;
-    private readonly CanvasGroup nativeInfo;
-    private readonly float originalInfoAlpha;
     private readonly TextMeshProUGUI title, station, quantityLabel, confirmLabel, summary, description, materialLabel, modeLabel;
     private readonly Button fewer, more, confirm, remove, mode;
     private readonly Image preview;
@@ -52,17 +50,6 @@ internal sealed class BuildPlanner : IDisposable
         originalPosition = bar.anchoredPosition;
         originalScale = bar.localScale;
         style = new MenuStyle(art);
-        if (hud.m_buildHud)
-        {
-            nativeInfo = hud.m_buildHud.GetComponent<CanvasGroup>();
-            if (!nativeInfo)
-            {
-                nativeInfo = hud.m_buildHud.AddComponent<CanvasGroup>();
-                style.Remember(() => { if (nativeInfo) UnityEngine.Object.Destroy(nativeInfo); });
-            }
-            originalInfoAlpha = nativeInfo.alpha;
-        }
-
         RestyleCatalog();
 
         var backdrop = ItemUi.Image(bar, "NewUI_BuildPlanner", art["panel"]);
@@ -155,7 +142,6 @@ internal sealed class BuildPlanner : IDisposable
             piece = lastSelected = null;
             panel.gameObject.SetActive(true);
             Select(player.GetSelectedPiece());
-            if (nativeInfo) nativeInfo.alpha = 0;
         }
         float extra = Gap + Width;
         float scale = Mathf.Min(1, Mathf.Min((ui.rect.width - 30) / Mathf.Max(1, bar.rect.width + extra),
@@ -316,7 +302,6 @@ internal sealed class BuildPlanner : IDisposable
             bar.anchoredPosition = originalPosition;
             bar.localScale = originalScale;
         }
-        if (nativeInfo) nativeInfo.alpha = originalInfoAlpha;
         if (panel) panel.gameObject.SetActive(false);
     }
 
@@ -328,38 +313,48 @@ internal sealed class BuildPlanner : IDisposable
         ItemUi.Destroy(panel);
     }
 
-    private sealed class MaterialRow
+    internal sealed class MaterialRow
     {
         private Piece.Requirement requirement;
+        private readonly float height;
+        private int lastHave, lastNeed;
         private readonly Image icon;
         private readonly TextMeshProUGUI name, count;
         internal readonly RectTransform Root;
 
-        internal MaterialRow(Transform parent, Artwork art, TMP_FontAsset font)
+        internal MaterialRow(Transform parent, Artwork art, TMP_FontAsset font, float height = 38)
         {
+            this.height = height;
             Root = ItemUi.Image(parent, "BuildingMaterial", art["slot"]).rectTransform;
             icon = JournalUi.Icon(Root, "Icon");
-            ItemUi.TopLeft(icon.rectTransform, 6, 5, 28, 28);
-            name = JournalUi.Label(Root, "MaterialName", font, "", 15, ItemUi.Ink);
-            CraftingMenu.Put(name.rectTransform, 40, 1, 76, 35);
-            count = JournalUi.Label(Root, "CarriedRequired", font, "", 15, ItemUi.Accent);
-            count.alignment = TextAlignmentOptions.MidlineRight;
-            CraftingMenu.Put(count.rectTransform, 40, 1, 7, 35);
+            float size = Mathf.Min(28, height - 4);
+            ItemUi.TopLeft(icon.rectTransform, 6, (height - size) / 2, size, size);
+            name = MenuStyle.Label(Root, "MaterialName", font, "", 15, ItemUi.Ink);
+            name.richText = false;
+            name.textWrappingMode = TextWrappingModes.NoWrap;
+            CraftingMenu.Put(name.rectTransform, size + 12, 0, 76, height);
+            count = MenuStyle.Label(Root, "CarriedRequired", font, "", 15, ItemUi.Accent, TextAlignmentOptions.MidlineRight);
+            count.textWrappingMode = TextWrappingModes.NoWrap;
+            CraftingMenu.Put(count.rectTransform, 40, 0, 7, height);
         }
 
         internal void Bind(Piece.Requirement cost, int index)
         {
             Root.gameObject.SetActive(true);
             requirement = cost;
+            lastHave = -1;
             JournalUi.Show(icon, cost.m_resItem.m_itemData.GetIcon());
             name.text = JournalUi.Local(cost.m_resItem.m_itemData.m_shared.m_name);
-            CraftingMenu.Put(Root, 0, index * 42, 0, 38);
+            CraftingMenu.Put(Root, 0, index * (height + 4), 0, height);
         }
 
         internal void Draw(Inventory inventory, int quantity)
         {
             int need = requirement.m_amount * quantity;
             int have = inventory.CountItems(requirement.m_resItem.m_itemData.m_shared.m_name, -1, true);
+            if (lastHave == have && lastNeed == need) return;
+            lastHave = have;
+            lastNeed = need;
             count.text = $"{have}/{need}";
             count.color = have >= need ? ItemUi.Accent : new Color32(245, 139, 126, 255);
         }

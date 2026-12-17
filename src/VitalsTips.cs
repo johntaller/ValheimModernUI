@@ -12,6 +12,15 @@ internal sealed class VitalsTips
     private const string Highlight = "#E8BC77";
     private static readonly AccessTools.FieldRef<Player, float> RegenTimer =
         AccessTools.FieldRefAccess<Player, float>("m_foodRegenTimer");
+    private const float TickSeconds = 10;
+
+    internal static float RecoveryPhase(Player player)
+    {
+        foreach (var food in player.GetFoods())
+            if (food.m_item.m_shared.m_foodRegen > 0)
+                return Mathf.Clamp01(RegenTimer(player) / TickSeconds);
+        return -1;
+    }
 
     private readonly Canvas canvas;
     private readonly ItemTooltip card;
@@ -60,7 +69,7 @@ internal sealed class VitalsTips
         {
             Line(MenuStyle.Translate("Recovery per tick", "Восстановление за тик"), $"+{regen * factor:0.#}");
             Line(MenuStyle.Translate("Tick", "Тик"), MenuStyle.Translate("every 10 s", "каждые 10 с"));
-            float next = Mathf.Clamp(10 - RegenTimer(player), 0, 10);
+            float next = Mathf.Clamp(TickSeconds - RegenTimer(player), 0, TickSeconds);
             Line(MenuStyle.Translate("Next in", "Следующий через"), $"{Mathf.CeilToInt(next)} " + MenuStyle.Translate("s", "с"));
             if (Mathf.Abs(factor - 1) > 0.005f)
                 Line(MenuStyle.Translate("Effects", "Эффекты"), $"×{factor:0.##}");

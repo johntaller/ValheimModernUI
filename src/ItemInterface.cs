@@ -443,7 +443,7 @@ internal sealed class ItemInterface : IDisposable
             equipment = new EquipmentPanel(root, art, font);
             // The backpack plate is behind the native input surfaces. Keep the
             // interactive footer above them while sharing its position.
-            pickup = new AutoPickupToggle(root, art, font);
+            pickup = new AutoPickupToggle(root, canvas, art, font);
             tooltip = new ItemTooltip(canvas, art, font);
             actions = new InventoryActions(gui, canvas, root, art, font);
             recipePins = new RecipePinsView(gui.m_inventoryRoot, "NewUI_InventoryRecipePins", pins, art, font, gui);
@@ -466,7 +466,8 @@ internal sealed class ItemInterface : IDisposable
         internal void Refresh(bool open, Player player, RectTransform firstQuickSlot, RectTransform lastQuickSlot, float pitch)
         {
             actions.Refresh(open);
-            float pinSpace = recipePins.Refresh(open, firstQuickSlot, lastQuickSlot, null, actions.IsOpen);
+            bool blocked = actions.IsOpen || pickup.IsOpen;
+            float pinSpace = recipePins.Refresh(open, firstQuickSlot, lastQuickSlot, null, blocked);
             if (!open)
             {
                 if (wasOpen) Close();
@@ -482,7 +483,7 @@ internal sealed class ItemInterface : IDisposable
                 rowHost.gameObject.SetActive(true);
             }
 
-            hotbarLock.Refresh(firstQuickSlot, actions.IsOpen);
+            hotbarLock.Refresh(firstQuickSlot, blocked);
             HideNativeBackdrops();
             int equipmentRow = EquipmentInventory.ReservedRow(player.GetInventory());
             if (equipmentRow >= 0)
@@ -562,7 +563,13 @@ internal sealed class ItemInterface : IDisposable
                 SlideAway(firstQuickSlot, pitch, equipmentRow >= 0);
             }
 
-            if (ZInput.IsExclusiveGamepadActive() || ZInput.IsTouchActive())
+            if (pickup.IsOpen)
+            {
+                pointerCell = null;
+                overHotbarLock = false;
+                tooltip.Refresh(null, null, null);
+            }
+            else if (ZInput.IsExclusiveGamepadActive() || ZInput.IsTouchActive())
             {
                 tooltip.Refresh(currentTooltip, hover ? (RectTransform)hover.transform : null, hoverItem);
                 if (tooltip.Showing(hoverItem) && hover && cells.TryGetValue(hover, out var focused) && focused.Grid == Gui.m_playerGrid)

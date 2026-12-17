@@ -4,7 +4,7 @@
     <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <LangVersion>10</LangVersion>
-    <Version>0.2.31-alpha</Version>
+    <Version>0.3.0-alpha</Version>
   </PropertyGroup>
   <Target Name="CheckGameReferences" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(ManagedDir)/assembly_valheim.dll')"

@@ -75,7 +75,9 @@ internal sealed class MapHud : IDisposable
     private float authorWidth;
     private readonly RectTransform notice;
     private readonly DiscoveryLight wave;
-    private int previousCount;
+    private static Game announcedWorld;
+    private static int lastAnnouncement;
+    private bool sleeping, wakePending;
     private readonly Image menuIcon;
     private readonly TMP_Text noticeKey, noticeCount;
     private float nextKey;
@@ -185,6 +187,9 @@ internal sealed class MapHud : IDisposable
 
     internal void Refresh(Player player, bool visible, float highlightDistance, float markerDistance)
     {
+        bool asleep = player && player.IsSleeping();
+        if (sleeping && player && !asleep) wakePending = true;
+        sleeping = asleep;
         var map = Minimap.instance;
         if (map != owner)
         {
@@ -214,14 +219,22 @@ internal sealed class MapHud : IDisposable
         if (!visible) return;
 
         int count = NewDiscoveries.Count;
-        if (count > previousCount) wave.Restart();
-        previousCount = count;
-        bool showNotice = mapVisible && count > 0;
+        // A portal or reopening the HUD can reactivate the hierarchy in the same world.
+        bool ready = mapVisible && !asleep && !player.IsTeleporting() && !player.InIntro();
+        if (ready && (announcedWorld != Game.instance || wakePending || lastAnnouncement != NewDiscoveries.Announcements))
+        {
+            announcedWorld = Game.instance;
+            lastAnnouncement = NewDiscoveries.Announcements;
+            wakePending = false;
+            wave.Restart();
+        }
+        bool playing = ready && wave.RefreshWave(menuIcon.rectTransform);
+        bool showNotice = ready && (playing || count > 0);
         if (notice.gameObject.activeSelf != showNotice) notice.gameObject.SetActive(showNotice);
         if (showNotice)
         {
-            menuIcon.rectTransform.localScale = Vector3.one * (1 + 0.1f * Mathf.Sin(Time.unscaledTime * 4));
-            noticeCount.SetText("{0}", count);
+            noticeCount.enabled = count > 0;
+            if (count > 0) noticeCount.SetText("{0}", count);
             if (Time.unscaledTime >= nextKey)
             {
                 nextKey = Time.unscaledTime + 0.5f;

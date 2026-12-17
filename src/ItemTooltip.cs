@@ -9,6 +9,7 @@ namespace ValheimNewUI;
 
 internal sealed class ItemTooltip
 {
+    internal const float MaxWidth = 340;
     // Valheim shares a single popup between every UITooltip. Keep its hover delay,
     // focus and dismissal, then supply a card only when the owner is an item cell.
     private const BindingFlags PrivateStatic = BindingFlags.Static | BindingFlags.NonPublic;
@@ -169,7 +170,7 @@ internal sealed class ItemTooltip
         if (!card.gameObject.activeSelf) card.gameObject.SetActive(true);
         var canvasRect = (RectTransform)canvas.transform;
         var bounds = canvasRect.rect;
-        float width = Mathf.Max(1, Mathf.Min(340, bounds.width - 24));
+        float width = Mathf.Max(1, Mathf.Min(MaxWidth, bounds.width - 24));
         float maxHeight = Mathf.Max(1, bounds.height - 24);
         bool cheated = item != null && item.m_cheated;
         int count = item?.m_stack ?? 0;

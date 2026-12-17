@@ -83,8 +83,34 @@ internal static class JournalUi
         var label = MenuStyle.Label(parent, name, font, value, size, tint);
         label.richText = false;
         label.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
-        label.overflowMode = wrap ? TextOverflowModes.Overflow : TextOverflowModes.Ellipsis;
+        if (wrap) label.overflowMode = TextOverflowModes.Overflow;
         return label;
+    }
+
+    internal static TMP_InputField Search(Transform parent, string name, Artwork art, TMP_FontAsset font, string placeholder)
+    {
+        var image = ItemUi.Image(parent, name, art["slot"]);
+        image.raycastTarget = true;
+
+        var input = image.gameObject.AddComponent<TMP_InputField>();
+        input.targetGraphic = image;
+        input.colors = MenuStyle.Palette;
+        input.lineType = TMP_InputField.LineType.SingleLine;
+        input.characterLimit = 80;
+        var textArea = ItemUi.Rect(image.transform, "TextArea");
+        ItemUi.Stretch(textArea, new Vector2(10, 1), new Vector2(-10, -1));
+        textArea.gameObject.AddComponent<RectMask2D>();
+        var text = MenuStyle.Label(textArea, "Text", font, "", 15, ItemUi.Ink);
+        text.richText = false;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
+        text.overflowMode = TextOverflowModes.Overflow;
+        var hint = MenuStyle.Label(textArea, "Placeholder", font, placeholder, 14, ItemUi.Muted);
+        ItemUi.Stretch(text.rectTransform, Vector2.zero, Vector2.zero);
+        ItemUi.Stretch(hint.rectTransform, Vector2.zero, Vector2.zero);
+        input.textViewport = textArea;
+        input.textComponent = text;
+        input.placeholder = hint;
+        return input;
     }
 
     internal static Image Icon(Transform parent, string name)

@@ -159,13 +159,15 @@ internal sealed class StatusEffectHud : IDisposable
         internal RectTransform Rect => rect;
         internal StatusEffect Effect => previous;
         internal bool Shown => rect.gameObject.activeSelf && previous;
-        private readonly Image back, plate, icon, track, fill;
+        private readonly Image back, plate, icon, track, fill, shadow;
         private readonly TextMeshProUGUI title, timer;
         private StatusEffect previous;
 
         internal Entry(RectTransform parent, Artwork art, TMP_FontAsset font)
         {
             rect = ItemUi.Rect(parent, "Effect");
+            shadow = HudStyle.Shadow(rect, art, 0.96f);
+            ItemUi.TopLeft(shadow.rectTransform, -18, 0, Plate + 36, Plate + TimerHeight + 24);
             // With the inventory open each line sits on a dark plate, readable over snow and sky.
             back = ItemUi.Image(rect, "Line", art["slot"]);
             back.color = new Color(1, 1, 1, 0.92f);
@@ -215,6 +217,7 @@ internal sealed class StatusEffectHud : IDisposable
             bool side = sideWidth > 0;
             ItemUi.TopLeft(rect, x, y, side ? sideWidth : Plate, side ? Plate : Plate + TimerHeight);
             back.enabled = side;
+            shadow.enabled = !side;
             if (side) ItemUi.Stretch(back.rectTransform, Vector2.zero, Vector2.zero);
             ItemUi.TopLeft(plate.rectTransform, 0, 0, Plate, Plate);
             ItemUi.TopLeft(track.rectTransform, 4, Plate - 4, Plate - 8, 2);
@@ -232,6 +235,7 @@ internal sealed class StatusEffectHud : IDisposable
             Common(effect, harmful, now, out bool expiring, out float share);
             ItemUi.TopLeft(rect, x, y, LineWidth, LineHeight - 2);
             back.enabled = true;
+            shadow.enabled = false;
             ItemUi.TopLeft(back.rectTransform, 0, 0, LineWidth + 4, LineHeight - 2);
             ItemUi.TopLeft(plate.rectTransform, 0, 0, LineHeight - 2, LineHeight - 2);
             title.enabled = true;

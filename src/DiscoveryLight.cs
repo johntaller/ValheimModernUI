@@ -7,7 +7,7 @@ namespace ValheimNewUI;
 internal sealed class DiscoveryLight : MaskableGraphic
 {
     private bool wave;
-    private float start;
+    private float start = float.NegativeInfinity;
     private bool glowing;
     private float transitionStart, initialAlpha;
 
@@ -25,12 +25,6 @@ internal sealed class DiscoveryLight : MaskableGraphic
             rect.gameObject.SetActive(false);
         }
         return light;
-    }
-
-    protected override void OnEnable()
-    {
-        base.OnEnable();
-        Restart();
     }
 
     internal void Restart() => start = Time.unscaledTime;
@@ -68,13 +62,23 @@ internal sealed class DiscoveryLight : MaskableGraphic
         }
     }
 
-    private void Update()
+    internal bool RefreshWave(RectTransform icon)
     {
-        if (!wave) return;
-        float t = Mathf.Clamp01(Mathf.Repeat(Time.unscaledTime - start, 3.8f) / 2.2f);
+        const float period = 2.6f, duration = 2.2f;
+        float elapsed = Time.unscaledTime - start;
+        bool playing = elapsed < 2 * period + duration;
+        if (gameObject.activeSelf != playing) gameObject.SetActive(playing);
+        if (!playing)
+        {
+            icon.localScale = Vector3.one;
+            return false;
+        }
+        float t = Mathf.Clamp01(Mathf.Repeat(elapsed, period) / duration);
+        icon.localScale = Vector3.one * (1 + 0.1f * Mathf.Sin(Mathf.PI * t));
         float scale = Mathf.Lerp(0.08f, 1, t);
         rectTransform.localScale = new Vector3(scale, scale, 1);
         canvasRenderer.SetAlpha(Mathf.Clamp01(t * 8) * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.83f, 1, t))));
+        return true;
     }
 
     protected override void OnPopulateMesh(VertexHelper mesh)

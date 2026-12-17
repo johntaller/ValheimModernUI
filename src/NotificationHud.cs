@@ -45,7 +45,7 @@ internal sealed class NotificationHud : IDisposable
         return toasts;
     }
 
-    internal void Refresh(bool covered)
+    internal void Refresh(bool covered, RectTransform centerPanel)
     {
         if (owner != MessageHud.instance)
         {
@@ -78,7 +78,13 @@ internal sealed class NotificationHud : IDisposable
         bool hidden = Hud.IsUserHidden();
         float width = root.rect.width;
         float column = Mathf.Clamp((width - 60) / 2, 110, 254);
-        const float bottom = 211;
+        float bottom = 211;
+        if (centerPanel && centerPanel.gameObject.activeInHierarchy)
+        {
+            // Trade confirmations and building errors should clear the active card.
+            var top = centerPanel.TransformPoint(new Vector2(0, centerPanel.rect.yMax));
+            bottom = Mathf.Max(bottom, root.InverseTransformPoint(top).y - root.rect.yMin + 10);
+        }
         skill.Show(!covered && !hidden ? skillNotice : null, now, width);
         // Messages rise from the bottom; pickups hang below the action name under the
         // crosshair and stop above the highest message, so the two never cover each other.
@@ -490,6 +496,7 @@ internal static class NativeMessagePatch
         }
         if (notice.IsDiscovery)
         {
+            NewDiscoveries.Announce();
             Discoveries.Add(notice);
             return;
         }

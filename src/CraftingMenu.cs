@@ -200,28 +200,8 @@ internal sealed class CraftingMenu : IDisposable
 
     private Input MakeSearch(RectTransform parent)
     {
-        var image = ItemUi.Image(parent, "RecipeSearch", art["slot"]);
-        image.raycastTarget = true;
-        Put(image.rectTransform, 0, 1, 0, 31);
-        var input = image.gameObject.AddComponent<Input>();
-        input.targetGraphic = image;
-        input.colors = MenuStyle.Palette;
-        input.lineType = Input.LineType.SingleLine;
-        input.characterLimit = 80;
-        var textArea = ItemUi.Rect(image.transform, "TextArea");
-        ItemUi.Stretch(textArea, new Vector2(10, 1), new Vector2(-10, -1));
-        textArea.gameObject.AddComponent<RectMask2D>();
-        var text = MenuStyle.Label(textArea, "Text", font, "", 15, ItemUi.Ink);
-        text.richText = false;
-        text.textWrappingMode = TextWrappingModes.NoWrap;
-        text.overflowMode = TextOverflowModes.Overflow;
-        var hint = MenuStyle.Label(textArea, "Placeholder", font,
-            MenuStyle.Translate("Search recipes", "Поиск рецептов"), 14, ItemUi.Muted);
-        ItemUi.Stretch(text.rectTransform, Vector2.zero, Vector2.zero);
-        ItemUi.Stretch(hint.rectTransform, Vector2.zero, Vector2.zero);
-        input.textViewport = textArea;
-        input.textComponent = text;
-        input.placeholder = hint;
+        var input = JournalUi.Search(parent, "RecipeSearch", art, font, MenuStyle.Translate("Search recipes", "Поиск рецептов"));
+        Put((RectTransform)input.transform, 0, 1, 0, 31);
         input.onSelect.AddListener(_ => choices.gameObject.SetActive(false));
         input.onValueChanged.AddListener(value =>
         {

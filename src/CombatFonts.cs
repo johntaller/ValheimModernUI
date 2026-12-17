@@ -37,7 +37,7 @@ internal static class CombatFonts
     private static void ShowNumber(DamageText.TextType __0, IList ___m_worldTexts)
     {
         if (!NativeMessagePatch.Enabled || ___m_worldTexts.Count == 0 ||
-            __0 is DamageText.TextType.Heal or DamageText.TextType.Bonus) return;
+            __0 == DamageText.TextType.Bonus) return;
         Apply(Number?.GetValue(___m_worldTexts[___m_worldTexts.Count - 1]) as TMP_Text);
     }
 
