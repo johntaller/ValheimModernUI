@@ -10,6 +10,7 @@ internal sealed class Artwork : IDisposable
 {
     private readonly Dictionary<string, Sprite> sprites = new();
     internal Sprite this[string name] => sprites[name];
+    internal Sprite UiKit(string name) => sprites["uikit." + name];
 
     internal Artwork(string directory, ManualLogSource log)
     {
@@ -20,39 +21,54 @@ internal sealed class Artwork : IDisposable
                 "radial-shadow", "map-ornament", "shelter", "campfire", "weight", "player-portrait", "pill",
                 "map-ring", "wind", "glow", "food-empty", "locate-player", "pin-player", "pvp-swords", "build-hammer",
                 "main-menu-banner" })
-            {
-                string path = Path.Combine(directory, name + ".png");
-                if (File.Exists(path))
-                {
-                    try
-                    {
-                        sprites.Add(name, Decode(name, File.ReadAllBytes(path)));
-                        continue;
-                    }
-                    catch (Exception ex) { log.LogWarning($"Invalid artwork {path}: {ex.Message}"); }
-                }
-                using var stream = typeof(Artwork).Assembly.GetManifestResourceStream("ValheimNewUI.artwork." + name + ".png");
-                using var buffer = new MemoryStream();
-                stream.CopyTo(buffer);
-                sprites.Add(name, Decode(name, buffer.ToArray()));
-            }
+                Load(name, Path.Combine(directory, name + ".png"), log);
+
+            foreach (string name in new[] { "button-long", "button-simple", "icon-arrow", "icon-backpack", "icon-bin",
+                "icon-info", "icon-play",
+                "icon-craft", "icon-character", "icon-skills", "icon-lore", "icon-trophies", "icon-achievements", "icon-players", "icon-journal", "icon-stats", "icon-menu", "icon-infinity",
+                "ornament-line", "ornament-quadedges" })
+                Load("uikit." + name, Path.Combine(directory, "uikit", name + ".png"), log);
         }
         catch { Dispose(); throw; }
     }
 
+    private void Load(string name, string path, ManualLogSource log)
+    {
+        if (File.Exists(path))
+        {
+            try
+            {
+                sprites.Add(name, Decode(name, File.ReadAllBytes(path)));
+                return;
+            }
+            catch (Exception ex) { log.LogWarning($"Invalid artwork {path}: {ex.Message}"); }
+        }
+        using var stream = typeof(Artwork).Assembly.GetManifestResourceStream("ValheimNewUI.artwork." + name + ".png");
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        sprites.Add(name, Decode(name, buffer.ToArray()));
+    }
+
     private static Sprite Decode(string name, byte[] png)
     {
-        // The map ring is drawn far below its source size; mipmaps keep its pixel art from shimmering.
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, name == "map-ring");
+        bool svgArtwork = name.StartsWith("uikit.", StringComparison.Ordinal);
+        // Keep the SVG coverage on diagonals when the button or icon is drawn below its source size.
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, svgArtwork || name == "map-ring");
         try
         {
             if (!ImageConversion.LoadImage(texture, png, true)) throw new InvalidDataException("Invalid PNG");
-            int inset = name is "panel" or "slot" or "button" or "selected" or "map-frame" or "item-card" or "pill" ? 12 : 0;
-            if (texture.width <= inset * 2 || texture.height <= inset * 2) throw new InvalidDataException("Image too small for 12 px borders");
+            var border = name switch
+            {
+                "panel" or "slot" or "button" or "selected" or "map-frame" or "item-card" or "pill" => Vector4.one * 12,
+                "uikit.button-long" => new Vector4(50, 0, 50, 0),
+                _ => Vector4.zero
+            };
+            if (texture.width <= border.x + border.z || texture.height <= border.y + border.w)
+                throw new InvalidDataException("Image too small for its slice borders");
             texture.wrapMode = TextureWrapMode.Clamp;
-            texture.filterMode = FilterMode.Bilinear;
+            texture.filterMode = svgArtwork ? FilterMode.Trilinear : FilterMode.Bilinear;
             var rect = new Rect(0, 0, texture.width, texture.height);
-            var sprite = Sprite.Create(texture, rect, Vector2.one * 0.5f, 100, 0, SpriteMeshType.FullRect, Vector4.one * inset);
+            var sprite = Sprite.Create(texture, rect, Vector2.one * 0.5f, 100, 0, SpriteMeshType.FullRect, border);
             sprite.name = "ValheimNewUI/" + name;
             return sprite;
         }

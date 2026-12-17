@@ -17,6 +17,7 @@ internal sealed class InterfaceSkin : IDisposable
     private readonly List<GameObject> layers = new();
     private readonly Vector3[] corners = new Vector3[4];
     private readonly ItemInterface items;
+    private readonly TraderMenu traderMenu;
     private readonly RectTransform worldRoot;
     private readonly WorldInteractionHud worldInteractions;
     private readonly MapHud mapHud;
@@ -30,25 +31,38 @@ internal sealed class InterfaceSkin : IDisposable
     private bool pauseWasOpen;
     private float nextPrune;
 
-    internal InterfaceSkin(Hud hud, Artwork art, PlayerCardSync cards)
+    internal static InterfaceSkin TryCreate(Hud hud, Artwork art, PlayerCardSync cards)
+    {
+        // The HUD can exist a few frames before its canvas. Retry on the next render.
+        var canvas = hud.m_healthText ? hud.m_healthText.GetComponentInParent<Canvas>(true) : null;
+        return canvas ? new InterfaceSkin(hud, canvas, art, cards) : null;
+    }
+
+    private InterfaceSkin(Hud hud, Canvas canvas, Artwork art, PlayerCardSync cards)
     {
         this.hud = hud;
         this.art = art;
+        try
+        {
+            worldRoot = ItemUi.Rect(canvas.transform, "NewUI_WorldHud");
+            ItemUi.Stretch(worldRoot, Vector2.zero, Vector2.zero);
+            onlinePlayers = new OnlinePlayers(worldRoot, art, hud.m_healthText.font, cards);
+            traderMenu = new TraderMenu(art, hud.m_healthText.font);
+            var hotbar = hud.m_rootObject.GetComponentInChildren<HotkeyBar>(true);
+            if (hotbar && hotbar.m_elementPrefab && hud.m_healthText)
+                items = new ItemInterface(hud, hotbar, art, hud.m_healthText.font, onlinePlayers);
 
-        var canvas = hud.m_healthText ? hud.m_healthText.GetComponentInParent<Canvas>(true) : null;
-        if (!canvas) return;
-        worldRoot = ItemUi.Rect(canvas.transform, "NewUI_WorldHud");
-        ItemUi.Stretch(worldRoot, Vector2.zero, Vector2.zero);
-        onlinePlayers = new OnlinePlayers(worldRoot, art, hud.m_healthText.font, cards);
-        var hotbar = hud.m_rootObject.GetComponentInChildren<HotkeyBar>(true);
-        if (hotbar && hotbar.m_elementPrefab && hud.m_healthText)
-            items = new ItemInterface(hotbar, art, hud.m_healthText.font, onlinePlayers);
-
-        worldInteractions = new WorldInteractionHud(hud, canvas, worldRoot, art);
-        mapHud = new MapHud(hud, worldRoot, art);
-        combat = new CombatReticle(hud, worldRoot, art);
-        notifications = new NotificationHud(worldRoot, art, hud.m_healthText.font);
-        actionProgress = new ActionProgressHud(hud, worldRoot, art);
+            worldInteractions = new WorldInteractionHud(hud, canvas, worldRoot, art);
+            mapHud = new MapHud(hud, worldRoot, art);
+            combat = new CombatReticle(hud, worldRoot, art);
+            notifications = new NotificationHud(worldRoot, art, hud.m_healthText.font);
+            actionProgress = new ActionProgressHud(hud, worldRoot, art);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     internal void Apply(Theme theme) => vitals?.Apply(theme);
@@ -83,15 +97,16 @@ internal sealed class InterfaceSkin : IDisposable
         bool covered = paused || mapOpen || Console.IsVisible() || (TextViewer.instance && TextViewer.instance.IsVisible());
         // The build menu, a teleport and a seat at the helm or on a bench all take over the screen centre.
         bool building = Hud.IsPieceSelectionVisible();
-        bool busy = player && (player.IsTeleporting() || player.IsAttached() || player.IsAttachedToShip());
-        worldInteractions?.Refresh(player, visible && !covered && !inventoryOpen && !building && !busy);
+        bool busy = player && (player.IsTeleporting() || player.IsAttached() || player.IsAttachedToShip() || StoreGui.IsVisible());
+        worldInteractions?.Refresh(player, visible && !covered && !inventoryOpen && !building && !busy, theme.CookingTimerDistance);
         mapHud?.Refresh(player, visible && !mapOpen && !inventoryOpen, theme.CompassHighlightDistance,
             theme.CompassMarkerDistance);
         LifeNotices.Observe(player);
         onlinePlayers?.Refresh(player, visible && !covered && !inventoryOpen, theme.PlayerDetectionDistance);
-        items?.Refresh(inventory, player, visible && !covered && !inventoryOpen && !building);
+        items?.Refresh(inventory, player, visible && !covered && !inventoryOpen && !building, building);
+        traderMenu.Refresh(covered);
         combat?.Refresh(player, visible && !covered && !inventoryOpen && !building && !(player && player.IsTeleporting()));
-        notifications?.Refresh(covered);
+        notifications?.Refresh(covered, traderMenu.Panel ? traderMenu.Panel : worldInteractions.BuildCard);
         actionProgress?.Refresh(hud, player, visible && !covered);
         keyHints.Refresh(true);
         if (vitals == null && worldRoot && hud.m_crosshair && hud.m_healthBarRoot && hud.m_staminaBar2Root)
@@ -283,6 +298,7 @@ internal sealed class InterfaceSkin : IDisposable
         mapHud?.Dispose();
         ItemUi.Destroy(worldRoot);
         items?.Dispose();
+        traderMenu?.Dispose();
         foreach (var original in originals) original.Restore();
         foreach (var layer in layers)
         {

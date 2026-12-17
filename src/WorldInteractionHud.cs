@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -17,6 +18,15 @@ internal sealed class WorldInteractionHud : IDisposable
     private readonly Artwork art;
     private readonly RectTransform root;
     private readonly ItemTooltip tooltip;
+    private readonly InteractionCard card;
+    private readonly CookingDials dials;
+    private readonly BuildPieceCard buildPiece;
+    private readonly HiddenGraphics nativeDurability, nativeBuild;
+    private readonly RectTransform durability;
+    private readonly TextMeshProUGUI durabilityText;
+    private string lastDurabilityLabel;
+    private int lastPercent = -1;
+    internal RectTransform BuildCard => buildPiece?.Rect;
     private readonly List<Image> markers = new();
     private readonly RaycastHit[] blockers = new RaycastHit[24];
     private readonly Dictionary<MonoBehaviour, (Collider Collider, float Reach, float Distance)> targets = new();
@@ -34,10 +44,31 @@ internal sealed class WorldInteractionHud : IDisposable
         this.art = art;
         root = ItemUi.Rect(parent, "WorldInteractions");
         ItemUi.Stretch(root, Vector2.zero, Vector2.zero);
+        if (hud.m_buildHud)
+        {
+            buildPiece = new BuildPieceCard(root, hud, art);
+            nativeBuild = new HiddenGraphics(hud.m_buildHud);
+            nativeBuild.SetRaycasts(false);
+        }
+        if (hud.m_pieceHealthRoot)
+        {
+            nativeDurability = new HiddenGraphics(hud.m_pieceHealthRoot.gameObject);
+            nativeDurability.SetRaycasts(false);
+            durability = ItemUi.Rect(root, "PieceDurability");
+            HudStyle.Center(durability, 0, 0, 240, 26);
+            HudStyle.Center(HudStyle.Shadow(durability, art, 1).rectTransform, 0, 0, 284, 64);
+            durabilityText = MenuStyle.Label(durability, "Percentage", HudStyle.BrandFont(hud.m_healthText.font),
+                "", 19, ItemUi.Ink, TextAlignmentOptions.Center);
+            durabilityText.richText = true;
+            durabilityText.textWrappingMode = TextWrappingModes.NoWrap;
+            ItemUi.Stretch(durabilityText.rectTransform, Vector2.zero, Vector2.zero);
+        }
+        dials = new CookingDials(root, art, hud.m_healthText.font);
+        card = new InteractionCard(root, art, hud.m_hoverName);
         tooltip = new ItemTooltip(canvas, art, hud.m_healthText.font);
     }
 
-    internal void Refresh(Player player, bool visible)
+    internal void Refresh(Player player, bool visible, float timerRange)
     {
         if (cameraOwner != GameCamera.instance)
         {
@@ -48,19 +79,39 @@ internal sealed class WorldInteractionHud : IDisposable
         if (root.gameObject.activeSelf != visible) root.gameObject.SetActive(visible);
         if (!visible)
         {
-            SetHovered(null);
+            card.Hide();
+            tooltip.Clear();
+            SetNativeHidden(InventoryGui.IsVisible() || StoreGui.IsVisible());
             targets.Clear();
             nextScan = 0;
             return;
         }
 
+        buildPiece?.Refresh(player);
+        if (durability) RefreshDurability(player);
         Vector3 eye = player.GetEyePoint();
-        var hovered = GetInteraction(player.GetHoverObject());
+        var aimed = player.GetHoverObject();
+        var hovered = GetInteraction(aimed);
         var drop = hovered as ItemDrop;
         bool showTooltip = IsLooseItem(drop);
-        SetHovered(showTooltip ? drop : null);
-        bool showPrompt = hud.m_hoverName && !string.IsNullOrWhiteSpace(hud.m_hoverName.text);
+        bool showPrompt = aimed && hud.m_hoverName && !string.IsNullOrWhiteSpace(hud.m_hoverName.text);
+        SetNativeHidden(showTooltip || showPrompt);
+        if (showTooltip)
+        {
+            card.Hide();
+            ShowDrop(drop);
+        }
+        else
+        {
+            tooltip.Clear();
+            if (showPrompt)
+            {
+                card.Show(aimed, hud.m_hoverName.text, hud.m_crosshair.rectTransform);
+            }
+            else card.Hide();
+        }
 
+        dials.Refresh(camera, eye, timerRange, card.Visible);
         if (Time.unscaledTime >= nextScan)
         {
             nextScan = Time.unscaledTime + ScanInterval;
@@ -179,19 +230,41 @@ internal sealed class WorldInteractionHud : IDisposable
         return marker;
     }
 
-    private void SetHovered(ItemDrop drop)
+    private void RefreshDurability(Player player)
     {
-        if (drop)
+        var piece = hud.m_pieceHealthRoot.gameObject.activeInHierarchy ? player.GetHoveringPiece() : null;
+        var wear = piece ? piece.GetComponent<WearNTear>() : null;
+        if (durability.gameObject.activeSelf != (bool)wear) durability.gameObject.SetActive(wear);
+        if (!wear) return;
+
+        var reticle = hud.m_crosshair.rectTransform;
+        var center = root.InverseTransformPoint(reticle.TransformPoint(reticle.rect.center));
+        durability.localPosition = center + Vector3.down * 62;
+        int percent = Mathf.RoundToInt(Mathf.Clamp01(wear.GetHealthPercentage()) * 100);
+        var label = MenuStyle.Translate("DURABILITY", "ПРОЧНОСТЬ");
+        if (lastPercent == percent && lastDurabilityLabel == label) return;
+        lastPercent = percent;
+        lastDurabilityLabel = label;
+        var color = percent == 0 ? ItemUi.Warning : DurabilityEdge.MeterColor(percent / 100f);
+        durabilityText.text = $"{label}: <color=#{ColorUtility.ToHtmlStringRGB(color)}>{percent}%</color>";
+    }
+
+    private void ShowDrop(ItemDrop drop)
+    {
+        Camera uiCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        var reticle = hud.m_crosshair.rectTransform;
+        Vector2 screen = RectTransformUtility.WorldToScreenPoint(uiCamera, reticle.TransformPoint(reticle.rect.center));
+        string hint = Localization.instance.Localize("<color=#F0D59B>[$KEY_Use]</color>  $inventory_pickup");
+        tooltip.RefreshWorld(drop.m_itemData, screen, hint);
+    }
+
+    private void SetNativeHidden(bool hidden)
+    {
+        if (hidden)
         {
-            Camera uiCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-            var reticle = hud.m_crosshair.rectTransform;
-            Vector2 screen = RectTransformUtility.WorldToScreenPoint(uiCamera, reticle.TransformPoint(reticle.rect.center));
-            string hint = Localization.instance.Localize("<color=#F0D59B>[$KEY_Use]</color>  $inventory_pickup");
-            tooltip.RefreshWorld(drop.m_itemData, screen, hint);
             if (vanillaHover == null && hud.m_hoverName) vanillaHover = new HiddenGraphics(hud.m_hoverName.gameObject);
             return;
         }
-        tooltip.RefreshWorld(null, Vector2.zero, "");
         vanillaHover?.Restore();
         vanillaHover = null;
     }
@@ -199,6 +272,8 @@ internal sealed class WorldInteractionHud : IDisposable
     public void Dispose()
     {
         vanillaHover?.Restore();
+        nativeBuild?.Restore();
+        nativeDurability?.Restore();
         tooltip.Dispose();
         ItemUi.Destroy(root);
     }

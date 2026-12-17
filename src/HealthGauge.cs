@@ -21,14 +21,15 @@ internal sealed class HealthGauge : MaskableGraphic
 
     private readonly List<Vector2> polygon = new(), clipped = new(), scratch = new();
     private Color fillCenter = new Color32(210, 36, 45, 255), fillEdge = new Color32(146, 19, 27, 255);
-    private float fill, trail, flash, pulse = -1, hurt, grow, alarm;
-    private float shownFill = -1, shownTrail, shownFlash, shownPulse, shownHurt, shownGrow, shownAlarm;
+    private float fill, trail, flash, pulse = -1, recovery = -1, hurt, grow, alarm;
+    private float shownFill = -1, shownTrail, shownFlash, shownPulse, shownRecovery, shownHurt, shownGrow, shownAlarm;
 
     private BloodSwirl swirl;
 
     protected override void Awake()
     {
         base.Awake();
+        if (GetComponent<MobHealth>()) return;
         // Slow swirls of darker and lighter blood drift inside the fill, so it never reads as a
         // flat slab of red.
         var layer = ItemUi.Rect(transform, "BloodSwirl");
@@ -54,16 +55,17 @@ internal sealed class HealthGauge : MaskableGraphic
     }
 
     // fill and trail are fractions of the bar; flash, pulse and hurt are animation phases from 0 to 1.
-    internal void Set(float fill, float trail, float flash, float pulse, float hurt, float grow)
+    internal void Set(float fill, float trail, float flash, float pulse, float hurt, float grow, float recovery = -1)
     {
         this.fill = fill;
         this.trail = Mathf.Max(fill, trail);
         this.flash = flash;
         this.pulse = pulse;
+        this.recovery = recovery;
         this.hurt = hurt;
         this.grow = grow;
         if (Mathf.Abs(shownFill - fill) < 0.0005f && Mathf.Abs(shownTrail - this.trail) < 0.0005f
-            && shownFlash == flash && shownPulse == pulse && shownHurt == hurt && shownGrow == grow) return;
+            && shownFlash == flash && shownPulse == pulse && shownRecovery == recovery && shownHurt == hurt && shownGrow == grow) return;
         SetVerticesDirty();
     }
 
@@ -74,6 +76,7 @@ internal sealed class HealthGauge : MaskableGraphic
         shownTrail = trail;
         shownFlash = flash;
         shownPulse = pulse;
+        shownRecovery = recovery;
         shownHurt = hurt;
         shownGrow = grow;
         shownAlarm = alarm;
@@ -139,30 +142,30 @@ internal sealed class HealthGauge : MaskableGraphic
             var lit = new Color32(255, 128, 118, 255);
             Strips(mesh, cx, half, x => Clip(polygon, cx, x, fillTop, true, fillTop - seam), p =>
                 Color.Lerp(Tint(p), lit, 0.6f * Mathf.Clamp01(1 - (fillTop - Mathf.Abs(p.x - cx) - p.y) / seam)));
+            if (recovery >= 0)
+                Wave(mesh, cx, half, fillTop, Mathf.Lerp(bottom, fillTop, recovery), 14, 0.26f);
             if (pulse >= 0 && pulse < 1)
+                Wave(mesh, cx, half, fillTop, Mathf.Lerp(fillTop, bottom, pulse), 18, 0.85f * (1 - pulse));
+        }
+    }
+
+    private void Wave(VertexHelper mesh, float cx, float half, float fillTop, float at, float reach, float strength)
+    {
+        // Split at the chevron tip and the brightest line. Each quadrant has a linear alpha gradient.
+        for (int i = 0; i < 4; i++)
+        {
+            var strip = i < 2 ? new Vector2(cx - half, cx) : new Vector2(cx, cx + half);
+            Clip(polygon, cx, strip, fillTop, false, 0);
+            ClipAbove(clipped, i % 2 == 0 ? at - reach : at);
+            ClipBelow(clipped, i % 2 == 0 ? at : at + reach);
+            if (clipped.Count < 3) continue;
+            int start = mesh.currentVertCount;
+            foreach (var point in clipped)
             {
-                // A bright band travels from the leading edge down to the bottom tip.
-                float at = Mathf.Lerp(fillTop, bottom, pulse);
-                float reach = 18;
-                float strength = 0.85f * (1 - pulse);
-                var light = new Color(1, 0.86f, 0.80f, 0);
-                for (int side = 0; side < 2; side++)
-                {
-                    float low = side == 0 ? at - reach : at, high = side == 0 ? at : at + reach;
-                    Strips(mesh, cx, half, x =>
-                    {
-                        Clip(polygon, cx, x, fillTop, false, 0);
-                        ClipAbove(clipped, low);
-                        ClipBelow(clipped, high);
-                        return clipped;
-                    }, p =>
-                    {
-                        var c = light;
-                        c.a = strength * (1 - Mathf.Abs(p.y - at) / reach);
-                        return c;
-                    });
-                }
+                float alpha = strength * Mathf.Clamp01(1 - Mathf.Abs(point.y - at) / reach);
+                mesh.AddVert(point, new Color(1, 0.86f, 0.80f, alpha), Vector2.zero);
             }
+            for (int k = 1; k < clipped.Count - 1; k++) mesh.AddTriangle(start, start + k, start + k + 1);
         }
     }
 

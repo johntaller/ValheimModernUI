@@ -33,17 +33,29 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         internal void Refresh()
         {
             if (Text != Displayed || Control is GuiInputField input && input.isFocused) return;
-            string value = Entry.BoxedValue is float number ? number.ToString("R", CultureInfo.InvariantCulture)
-                : Convert.ToString(Entry.BoxedValue, CultureInfo.InvariantCulture);
-            if (value == Displayed) return;
-            Displayed = value;
+            var value = Entry.BoxedValue;
+            string formatted = Format(value);
+            if (formatted == Displayed) return;
+            Displayed = formatted;
+            Show(value);
+        }
+
+        private static string Format(object value) => value is float number ? number.ToString("R", CultureInfo.InvariantCulture)
+            : Convert.ToString(value, CultureInfo.InvariantCulture);
+
+        internal void Reset() => Show(Entry.DefaultValue);
+
+        private void Show(object value)
+        {
             if (Control is Toggle toggle)
             {
-                toggle.SetIsOnWithoutNotify((bool)Entry.BoxedValue);
+                toggle.SetIsOnWithoutNotify((bool)value);
                 ToggleCaption(toggle.isOn);
+                return;
             }
-            else ((GuiInputField)Control).SetTextWithoutNotify(value);
-            ColorPreview?.Invoke(value);
+            string text = Format(value);
+            ((GuiInputField)Control).SetTextWithoutNotify(text);
+            ColorPreview?.Invoke(text);
         }
     }
 
@@ -161,6 +173,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         Add<float>(Theme, "CompassHighlightDistance", "Compass highlight distance (m)", "Подсветка меток компаса (м)");
         Add<float>(Theme, "CompassMarkerDistance", "Compass marker distance (m)", "Дальность меток компаса (м)");
         Add<float>(Theme, "PlayerDetectionDistance", "Player detection distance (m)", "Дальность обнаружения игроков (м)");
+        Add<float>(Theme, "CookingTimerDistance", "Cooking and furnace dials (0–100 m, 0 = off)", "Таймеры готовки и печей (0–100 м, 0 = выкл.)");
         Add<float>(Theme, "LowHealthAlarm", "Low-health alarm threshold (0–1)", "Порог сигнала о низком здоровье (0–1)");
         Add<float>(Theme, "LowHealthVolume", "Low-health alarm volume (0–1)", "Громкость сигнала (0–1)");
         Add<string>(Theme, "Background", "HUD background color", "Цвет фона интерфейса");
@@ -169,12 +182,33 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         Add<string>(Theme, "Text", "HUD text color", "Цвет текста интерфейса");
 
         Header("Gameplay", "Игровой процесс");
-        Add<bool>(Gameplay, "FastDeath", "Load respawn during death photo", "Начинать загрузку во время фото смерти");
-        Add<bool>(Gameplay, "HoldDeathPhoto", "Minimum death photo duration", "Выдерживать время показа фото смерти");
+        var fast = Add<bool>(Gameplay, "FastDeath", "Fast respawn (Experimental)", "Быстрое возрождение (Экспериментально)");
+        if (fast != null)
+        {
+            var minimum = Add<bool>(Gameplay, "HoldDeathPhoto", "Minimum respawn time (Experimental)",
+                "Минимальное время возрождения (Экспериментально)", 24);
+            if (minimum != null)
+            {
+                var row = minimum.Control.transform.parent.gameObject;
+                fast.ToggleCaption += row.SetActive;
+                row.SetActive(((Toggle)fast.Control).isOn);
+            }
+        }
 
         Header("Updates", "Обновления");
         Add<bool>(Updates, "CheckForUpdates", "Check for updates at startup", "Проверять обновления при запуске");
         Add<string>(Updates, "SkippedVersion", "Skipped version", "Пропущенная версия");
+
+        var reset = MenuStyle.Button(content, art, font, MenuStyle.Translate("Reset settings", "Сбросить настройки"),
+            ResetSettings, out _);
+        reset.gameObject.AddComponent<LayoutElement>().preferredHeight = 38;
+    }
+
+    private void ResetSettings()
+    {
+        // Stage defaults like ordinary edits so Cancel still discards them.
+        foreach (var field in fields) field.Reset();
+        HideError();
     }
 
     private void Header(string english, string russian)
@@ -185,9 +219,9 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         label.margin = new Vector4(10, 0, 0, 0);
     }
 
-    private void Add<T>(string section, string key, string english, string russian)
+    private Field Add<T>(string section, string key, string english, string russian, float indent = 0)
     {
-        if (!config.TryGetEntry<T>(section, key, out var entry)) return;
+        if (!config.TryGetEntry<T>(section, key, out var entry)) return null;
         var row = ItemUi.Rect(content, "Row");
         row.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
         var label = MenuStyle.Label(row, "Label", font, MenuStyle.Translate(english, russian), 17, ItemUi.Ink);
@@ -195,7 +229,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         label.enableAutoSizing = true;
         label.fontSizeMin = 12;
         label.fontSizeMax = 17;
-        ItemUi.Stretch(label.rectTransform, new Vector2(10, 0), new Vector2(-178, 0));
+        ItemUi.Stretch(label.rectTransform, new Vector2(10 + indent, 0), new Vector2(typeof(T) == typeof(bool) ? -84 : -178, 0));
         var divider = ItemUi.Image(row, "Divider");
         divider.color = new Color32(74, 90, 87, 100);
         var line = divider.rectTransform;
@@ -221,7 +255,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
                 text.text = on ? MenuStyle.Translate("On", "Вкл.") : MenuStyle.Translate("Off", "Выкл.");
                 text.color = on ? ItemUi.Accent : ItemUi.Muted;
             }
-            toggle.onValueChanged.AddListener(Show);
+            toggle.onValueChanged.AddListener(on => field.ToggleCaption(on));
             toggle.onValueChanged.AddListener(_ => HideError());
             field.Control = toggle;
             field.ToggleCaption = Show;
@@ -274,6 +308,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         field.Displayed = field.Text;
         field.Refresh();
         fields.Add(field);
+        return field;
     }
 
     public event Action<string, int> SharedSettingChanged { add { } remove { } }

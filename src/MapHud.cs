@@ -73,6 +73,14 @@ internal sealed class MapHud : IDisposable
     private int lastMinute = -1;
     private string lastAuthor, lastAuthorPrefix;
     private float authorWidth;
+    private readonly RectTransform notice;
+    private readonly DiscoveryLight wave;
+    private static Game announcedWorld;
+    private static int lastAnnouncement;
+    private bool sleeping, wakePending;
+    private readonly Image menuIcon;
+    private readonly TMP_Text noticeKey, noticeCount;
+    private float nextKey;
 
     internal MapHud(Hud hud, RectTransform parent, Artwork art)
     {
@@ -134,7 +142,7 @@ internal sealed class MapHud : IDisposable
         authorLabel = ItemUi.Text(author.transform, "Name", font, 16, ItemUi.Ink);
         authorLabel.alignment = TextAlignmentOptions.MidlineLeft;
         authorLabel.textWrappingMode = TextWrappingModes.NoWrap;
-        authorLabel.overflowMode = TextOverflowModes.Ellipsis;
+        authorLabel.overflowMode = HudStyle.ClippedText(authorLabel);
         authorLabel.richText = authorLabel.parseCtrlCharacters = false;
         ItemUi.Stretch(authorLabel.rectTransform, new Vector2(31, 1), new Vector2(-10, -1));
         pvp.gameObject.SetActive(false);
@@ -152,16 +160,36 @@ internal sealed class MapHud : IDisposable
         rightOrnament.rectTransform.localScale = new Vector3(-1, 1, 1);
         biome = ItemUi.Text(caption, "Biome", displayFont, 20, ItemUi.Ink);
         biome.alignment = TextAlignmentOptions.Center;
-        biome.overflowMode = TextOverflowModes.Ellipsis;
+        biome.overflowMode = HudStyle.ClippedText(biome);
         biome.textWrappingMode = TextWrappingModes.NoWrap;
         clock = ItemUi.Text(caption, "WorldTime", displayFont, 17, ItemUi.Accent);
         clock.alignment = TextAlignmentOptions.Center;
         rest = new RestHud(caption, art, displayFont);
         compass = new Compass(root, art, font, displayFont);
+        notice = ItemUi.Rect(root, "DiscoveryNotice");
+        notice.anchorMin = notice.anchorMax = notice.pivot = Vector2.one;
+        notice.sizeDelta = new Vector2(66, 52);
+        notice.anchoredPosition = new Vector2(-9, -6);
+        wave = DiscoveryLight.Create(notice, true);
+        var shadow = HudStyle.Shadow(notice, art, 0.95f);
+        ItemUi.Stretch(shadow.rectTransform, new Vector2(-24, -18), new Vector2(24, 18));
+        menuIcon = ItemUi.Image(notice, "MenuBars", art.UiKit("icon-menu"));
+        HudStyle.Center(menuIcon.rectTransform, -13, 10, 26, 26);
+        noticeCount = ItemUi.Text(notice, "NewCount", displayFont, 20, ItemUi.Accent);
+        ItemUi.TopLeft(noticeCount.rectTransform, 35, 2, 34, 28);
+        noticeCount.enableAutoSizing = true;
+        noticeCount.fontSizeMin = 12;
+        noticeCount.fontSizeMax = 20;
+        noticeKey = ItemUi.Text(notice, "InventoryKey", font, 14, ItemUi.Ink);
+        noticeKey.alignment = TextAlignmentOptions.Center;
+        ItemUi.TopLeft(noticeKey.rectTransform, 0, 28, 62, 20);
     }
 
     internal void Refresh(Player player, bool visible, float highlightDistance, float markerDistance)
     {
+        bool asleep = player && player.IsSleeping();
+        if (sleeping && player && !asleep) wakePending = true;
+        sleeping = asleep;
         var map = Minimap.instance;
         if (map != owner)
         {
@@ -190,12 +218,37 @@ internal sealed class MapHud : IDisposable
         }
         if (!visible) return;
 
+        int count = NewDiscoveries.Count;
+        // A portal or reopening the HUD can reactivate the hierarchy in the same world.
+        bool ready = mapVisible && !asleep && !player.IsTeleporting() && !player.InIntro();
+        if (ready && (announcedWorld != Game.instance || wakePending || lastAnnouncement != NewDiscoveries.Announcements))
+        {
+            announcedWorld = Game.instance;
+            lastAnnouncement = NewDiscoveries.Announcements;
+            wakePending = false;
+            wave.Restart();
+        }
+        bool playing = ready && wave.RefreshWave(menuIcon.rectTransform);
+        bool showNotice = ready && (playing || count > 0);
+        if (notice.gameObject.activeSelf != showNotice) notice.gameObject.SetActive(showNotice);
+        if (showNotice)
+        {
+            noticeCount.enabled = count > 0;
+            if (count > 0) noticeCount.SetText("{0}", count);
+            if (Time.unscaledTime >= nextKey)
+            {
+                nextKey = Time.unscaledTime + 0.5f;
+                noticeKey.text = Localization.instance.GetBoundKeyString("Inventory", true);
+            }
+        }
         if (mapRoot.gameObject.activeSelf != mapVisible) mapRoot.gameObject.SetActive(mapVisible);
 
         float size = Mathf.Clamp(root.rect.width * 0.15f, 170, 250);
         if (size != lastSize)
         {
             area.sizeDelta = new Vector2(size, size);
+            // Icon centre is 55 units from the edge, map starts at 24. Allow 24 beyond it.
+            wave.rectTransform.sizeDelta = Vector2.one * (2 * (size - 7));
             caption.sizeDelta = new Vector2(size, 48);
             LayoutRing(size);
             ItemUi.TopLeft(biome.rectTransform, 24, 1, size - 48, 27);

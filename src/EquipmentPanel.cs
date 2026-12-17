@@ -31,6 +31,7 @@ internal sealed class EquipmentPanel
     private readonly Scrollbar modifiersScrollbar;
     private readonly TextMeshProUGUI total, modifiers;
     private readonly List<HitData.DamageModPair> damageLines = new();
+    private readonly HashSet<int> equipmentEffects = new();
     private float nextStats, lastArmor = float.NaN;
 
     internal EquipmentPanel(RectTransform parent, Artwork art, TMP_FontAsset font)
@@ -143,13 +144,23 @@ internal sealed class EquipmentPanel
         var damage = new HitData.DamageModifiers();
         var inventory = player.GetInventory();
         damageLines.Clear();
+        equipmentEffects.Clear();
         // Match the order Valheim uses for armor when two items modify the same damage type.
         for (int i = 0; i < EquipmentInventory.SlotCount; i++)
         {
             int slot = i < 3 ? (i + 1) % 3 : i;
             var item = inventory.GetItemAt(slot, row);
-            if (item?.m_equipped == true) damage.Apply(item.m_shared.m_damageModifiers);
+            if (item?.m_equipped != true) continue;
+            var shared = item.m_shared;
+            damage.Apply(shared.m_damageModifiers);
+            if (shared.m_setStatusEffect) equipmentEffects.Add(shared.m_setStatusEffect.NameHash());
+            if (shared.m_equipStatusEffect) equipmentEffects.Add(shared.m_equipStatusEffect.NameHash());
         }
+        // Valheim activates a set bonus only once the required pieces are worn.
+        // Apply the live instances in SEMan order, excluding food, weather and powers.
+        if (equipmentEffects.Count > 0)
+            foreach (var effect in player.GetSEMan().GetStatusEffects())
+                if (effect && equipmentEffects.Remove(effect.NameHash())) effect.ModifyDamageMods(ref damage);
         foreach (var type in DamageTypes)
             damageLines.Add(new HitData.DamageModPair { m_type = type, m_modifier = damage.GetModifier(type) });
         string text = SE_Stats.GetDamageModifiersTooltipString(damageLines).Trim();

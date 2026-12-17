@@ -316,7 +316,8 @@ internal sealed class VitalsView
         float sinceHurt = now - hurtAt;
         float pulse = sinceHurt >= 0 && sinceHurt < 0.55f ? sinceHurt / 0.55f : -1;
         float grow = Pulse(now - growAt, 0.9f);
-        gauge.Set(fill, trail, flash, pulse, hurt, grow);
+        float recovery = current > 0 && current < max ? VitalsTips.RecoveryPhase(player) : -1;
+        gauge.Set(fill, trail, flash, pulse, hurt, grow, recovery);
         // A short shake sells the hit without moving the numbers out of reach.
         float shake = sinceHurt >= 0 && sinceHurt < 0.3f ? Mathf.Sin(sinceHurt * 70) * 3 * (1 - sinceHurt / 0.3f) : 0;
         gauge.rectTransform.anchoredPosition = new Vector2(shake, 0);

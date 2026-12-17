@@ -13,7 +13,12 @@ internal sealed class StoragePanel : IDisposable
     private readonly InventoryGui gui;
     private readonly RectTransform root, grid, plate, name, takeAll, placeStacks;
     private readonly MenuRect originalName, originalTakeAll, originalPlaceStacks;
+    private readonly ScrollRect scroll;
+    private readonly RectTransform viewport, scrollbar;
+    private readonly MenuRect originalViewport, originalScrollbar;
     private readonly Vector3 originalScale;
+    private Inventory current;
+    private const int VisibleRows = 4;
     private readonly Vector2 originalPosition;
     private readonly HiddenGraphics nativeWeight;
     private readonly Artwork art;
@@ -29,7 +34,15 @@ internal sealed class StoragePanel : IDisposable
         this.art = art;
         root = gui.m_container;
         grid = gui.ContainerGrid.m_gridRoot;
-        originalScale = grid.localScale;
+        viewport = (RectTransform)grid.parent;
+        scroll = viewport.GetComponent<ScrollRect>();
+        originalViewport = new MenuRect(viewport);
+        if (scroll && scroll.verticalScrollbar)
+        {
+            scrollbar = (RectTransform)scroll.verticalScrollbar.transform;
+            originalScrollbar = new MenuRect(scrollbar);
+        }
+        originalScale = viewport.localScale;
         originalPosition = root.anchoredPosition;
         var background = ItemUi.Image(root, "NewUI_Storage", art["panel"]);
         plate = background.rectTransform;
@@ -61,11 +74,20 @@ internal sealed class StoragePanel : IDisposable
         weightIcon.color = ItemUi.Accent;
     }
 
-    internal float Scale => grid.localScale.y / originalScale.y;
-
-    internal void Fit(RectTransform first, RectTransform last, float scale, RectTransform backpack)
+    private float VisibleHeight
     {
-        if (!first || !last) return;
+        get
+        {
+            var inventory = gui.ContainerGrid.GetInventory();
+            return gui.ContainerGrid.GetWidgetSize().y * Mathf.Min(VisibleRows, inventory.GetHeight())
+                / Mathf.Max(1, inventory.GetHeight());
+        }
+    }
+
+    internal float WorldHeight => root.TransformVector(Vector3.up * (VisibleHeight * originalScale.y)).y;
+
+    internal void Fit(float scale, RectTransform backpack, float pinSpace)
+    {
         closedStorage?.Restore();
         closedStorage = null;
         GatherBackdrops();
@@ -75,23 +97,32 @@ internal sealed class StoragePanel : IDisposable
             entry.Image.enabled = false;
             entry.Image.raycastTarget = false;
         }
-        grid.localScale = originalScale * scale;
-        Vector3 firstPoint = first.TransformPoint(new Vector2(first.rect.xMin, first.rect.yMax));
-        Vector3 lastPoint = last.TransformPoint(new Vector2(last.rect.xMax, last.rect.yMin));
-        Vector3 desired = backpack.TransformPoint(new Vector2(backpack.rect.xMin + 16, backpack.rect.yMin - 10))
-            - root.TransformVector(Vector3.up * HeaderHeight);
-        root.position += desired - firstPoint;
-        Vector3 firstLocal = root.InverseTransformPoint(desired);
-        Vector3 lastLocal = root.InverseTransformPoint(lastPoint + desired - firstPoint);
-        float x = firstLocal.x - root.rect.xMin - 16;
-        float y = root.rect.yMax - firstLocal.y - HeaderHeight;
-        float width = Mathf.Max(224, lastLocal.x - firstLocal.x + 32);
-        float gridHeight = Mathf.Max(0, firstLocal.y - lastLocal.y);
-        ItemUi.TopLeft(plate, x, y, width, gridHeight + HeaderHeight + FooterHeight);
-        PositionNative(name, x + 13, y + 4, width - 26, 26);
-        if (takeAll) PositionNative(takeAll, x + 13, y + 33, 91, 25);
-        if (placeStacks) PositionNative(placeStacks, x + 111, y + 33, 100, 25);
-        float total = gui.ContainerGrid.GetInventory().GetTotalWeight();
+        // ScrollRect moves the grid. Anchor the frame to its stationary mask instead.
+        var inventory = gui.ContainerGrid.GetInventory();
+        var size = gui.ContainerGrid.GetWidgetSize();
+        viewport.localScale = originalScale * scale;
+        float visible = VisibleHeight;
+        float gridHeight = visible * viewport.localScale.y;
+        float width = Mathf.Max(224, size.x * viewport.localScale.x + 32);
+        var desired = backpack.TransformPoint(new Vector2(backpack.rect.xMin, backpack.rect.yMin - 10));
+        desired.y -= pinSpace;
+        root.position += desired - root.TransformPoint(new Vector2(root.rect.xMin, root.rect.yMax));
+        // The game centres the cells using the native viewport width when it builds them.
+        float viewWidth = viewport.rect.width;
+        ItemUi.TopLeft(viewport, (width - viewWidth * viewport.localScale.x) / 2, HeaderHeight, viewWidth, visible);
+        grid.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, size.y);
+        if (scrollbar) PositionNative(scrollbar, width - 14, HeaderHeight, 11, gridHeight);
+        if (current != inventory)
+        {
+            current = inventory;
+            if (scroll) scroll.StopMovement();
+            grid.anchoredPosition = Vector2.zero;
+        }
+        ItemUi.TopLeft(plate, 0, 0, width, gridHeight + HeaderHeight + FooterHeight);
+        PositionNative(name, 13, 4, width - 26, 26);
+        if (takeAll) PositionNative(takeAll, 13, 33, 91, 25);
+        if (placeStacks) PositionNative(placeStacks, 111, 33, 100, 25);
+        float total = inventory.GetTotalWeight();
         weight.text = $"{total:0.##} " + MenuStyle.Translate("kg", "кг");
         float textWidth = Mathf.Ceil(weight.GetPreferredValues(weight.text).x);
         ItemUi.TopLeft(weight.rectTransform, width - textWidth - 15, gridHeight + HeaderHeight + 3, textWidth, 24);
@@ -142,7 +173,11 @@ internal sealed class StoragePanel : IDisposable
         styled = false;
         if (!root) return;
         root.anchoredPosition = originalPosition;
-        grid.localScale = originalScale;
+        current = null;
+        float height = grid.rect.height;
+        originalViewport.Restore();
+        grid.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+        if (scrollbar) originalScrollbar.Restore();
         plate.gameObject.SetActive(false);
         originalName.Restore();
         if (takeAll) originalTakeAll.Restore();

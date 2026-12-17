@@ -221,7 +221,7 @@ internal sealed class PlayersPage
             Rect.gameObject.SetActive(true);
             float contentWidth = width - ContentLeft - Padding;
             DrawHeader(player, contentWidth);
-            level.text = MenuStyle.Translate("LVL ", "УР. ") + player.TotalLevel;
+            level.text = MenuStyle.Translate("LVL ", "УР. ") + PlayerCardSync.CharacterLevel(player.TotalLevel);
             portrait.texture = player.Portrait;
             portrait.enabled = player.Portrait;
             portrait.color = player.Dead ? new Color32(115, 110, 110, 255) : Color.white;
@@ -298,7 +298,7 @@ internal sealed class PlayersPage
             ItemUi.TopLeft(name.rectTransform, ContentLeft, Padding, visibleNameWidth, HeaderHeight);
             ItemUi.TopLeft(self.rectTransform, ContentLeft + visibleNameWidth + 5, Padding, selfWidth, HeaderHeight);
             bool clipped = nameWidth > nameSpace;
-            name.overflowMode = clipped ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
+            name.overflowMode = clipped ? HudStyle.ClippedText(name) : TextOverflowModes.Overflow;
             if (nameTip)
             {
                 if (clipped && (nameChanged || !nameTip.enabled))

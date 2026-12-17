@@ -22,7 +22,7 @@ internal static class DeathRespawn
 
     internal static void Configure(ConfigFile config, Artwork art)
     {
-        fastDeath = config.Bind("Gameplay", "FastDeath", true,
+        fastDeath = config.Bind("Gameplay", "FastDeath", false,
             "Stream the respawn area during the death photo. Set to false to use Valheim's normal respawn timing and loading screen.");
         holdDeathPhoto = config.Bind("Gameplay", "HoldDeathPhoto", true,
             "Give the death photo a minimum display time when FastDeath is enabled. Set to false to begin fading as soon as the player respawns.");

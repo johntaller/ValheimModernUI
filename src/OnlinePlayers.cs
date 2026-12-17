@@ -146,6 +146,13 @@ internal sealed class OnlinePlayers : IDisposable
         });
     }
 
+    // The HUD may already be gone by the time the network session closes.
+    [HarmonyPatch(typeof(ZNet), "OnDestroy")]
+    private static class SessionEnd
+    {
+        private static void Prefix() => pinned.Clear();
+    }
+
     internal void TogglePin(string key)
     {
         if (!pinned.Remove(key)) pinned.Add(key);
@@ -252,7 +259,7 @@ internal sealed class OnlinePlayers : IDisposable
             var display = HudStyle.DisplayFont(font);
             name = MenuStyle.Label(row, "Name", display, "", 17, ItemUi.Ink);
             name.richText = false;
-            name.overflowMode = TextOverflowModes.Ellipsis;
+            name.overflowMode = HudStyle.ClippedText(name);
             ItemUi.TopLeft(name.rectTransform, 58, 1, 122, 21);
             distance = MenuStyle.Label(row, "Distance", font, "", 12, ItemUi.Muted, TextAlignmentOptions.Right);
             ItemUi.TopLeft(distance.rectTransform, RowWidth - 58, 3, 56, 17);

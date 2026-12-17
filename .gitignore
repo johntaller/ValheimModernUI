@@ -6,6 +6,7 @@ dist/
 /docs/
 /graphify-out/
 /AGENTS.md
+/todo.md
 
 # Keep only the portable development tools in source control.
 !/tools/

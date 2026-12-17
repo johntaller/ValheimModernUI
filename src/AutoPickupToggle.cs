@@ -1,74 +1,115 @@
-using System.Reflection;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using Image = UnityEngine.UI.Image;
 
 namespace ValheimNewUI;
 
 internal sealed class AutoPickupToggle
 {
-    private static readonly FieldInfo AutoPickup = typeof(Player).GetField("m_enableAutoPickup",
-        BindingFlags.Static | BindingFlags.NonPublic);
-    private static readonly Color32 On = new(110, 181, 135, 255);
-    private static readonly Color32 Off = new(104, 104, 99, 255);
-    private readonly RectTransform rect;
-    private readonly Button button;
-    private readonly Image track, knob;
-    private bool? previous;
+    private const float Height = 32;
+    private const float ListSize = 31;
+    private const float Gap = 6;
+    private const float Inset = 3;
+    private readonly RectTransform rect, handleArea;
+    private readonly Image handle;
+    private readonly Slider slider;
+    private readonly TMP_Text[] labels = new TMP_Text[3];
+    private readonly AutoPickupFilter filter;
+    private AutoPickupMode? previous;
 
-    internal AutoPickupToggle(RectTransform parent, Artwork art, TMP_FontAsset font)
+    internal AutoPickupToggle(RectTransform parent, Canvas canvas, Artwork art, TMP_FontAsset font)
     {
         rect = ItemUi.Rect(parent, "AutoPickup");
-        track = ItemUi.Image(rect, "SwitchTrack", art["meter-fill"]);
+        var title = JournalUi.Label(rect, "Title", font,
+            MenuStyle.Translate(JournalUi.Local("$hud_autopickup"), "Автоподбор"), 13, ItemUi.Muted);
+        ItemUi.TopLeft(title.rectTransform, 2, -1, 150, 15);
+
+        var track = ItemUi.Image(rect, "Mode", art["pill"]);
+        track.color = new Color32(10, 13, 14, 235);
         track.raycastTarget = true;
-        ItemUi.TopLeft(track.rectTransform, 0, 8, 30, 15);
-        button = track.gameObject.AddComponent<Button>();
-        button.targetGraphic = track;
-        button.interactable = AutoPickup != null;
-        button.onClick.AddListener(Toggle);
-        var navigation = button.navigation;
-        navigation.mode = Navigation.Mode.None;
-        button.navigation = navigation;
+        ItemUi.Stretch(track.rectTransform, new Vector2(0, 0), new Vector2(-ListSize - Gap, -14));
 
-        knob = ItemUi.Image(track.transform, "SwitchKnob", art["meter-fill"]);
-        knob.color = ItemUi.Ink;
+        handleArea = ItemUi.Rect(track.transform, "SlidingArea");
+        handle = ItemUi.Image(handleArea, "Handle", art["pill"]);
+        handle.color = ItemUi.Accent;
+        ItemUi.Stretch(handle.rectTransform, Vector2.zero, Vector2.zero);
+        slider = track.gameObject.AddComponent<Slider>();
+        slider.handleRect = handle.rectTransform;
+        slider.targetGraphic = handle;
+        slider.wholeNumbers = true;
+        slider.maxValue = (int)AutoPickupMode.Whitelist;
+        slider.interactable = AutoPickupFilter.ModeAvailable;
+        slider.colors = MenuStyle.Palette;
+        slider.onValueChanged.AddListener(ChangeMode);
 
-        var label = ItemUi.Text(rect, "Label", font, 14, ItemUi.Ink);
-        label.text = Localization.instance.Localize("$hud_autopickup");
-        label.alignment = TextAlignmentOptions.MidlineLeft;
-        label.overflowMode = TextOverflowModes.Overflow;
-        const float labelLeft = 39;
-        float labelWidth = Mathf.Max(100, Mathf.Ceil(label.GetPreferredValues(label.text).x) + 6);
-        ItemUi.TopLeft(label.rectTransform, labelLeft, 0, labelWidth, 31);
+        var captions = ItemUi.Rect(track.transform, "Captions");
+        ItemUi.Stretch(captions, new Vector2(Inset, 0), new Vector2(-Inset, 0));
+        AddCaption(captions, font, AutoPickupMode.Off, "Off", "Выкл");
+        AddCaption(captions, font, AutoPickupMode.All, "All", "Всё");
+        AddCaption(captions, font, AutoPickupMode.Whitelist, "List", "Список");
+
+        var list = ItemUi.Rect(rect, "Filter");
+        list.anchorMin = list.anchorMax = list.pivot = new Vector2(1, 0.5f);
+        list.anchoredPosition = new Vector2(0, -0.5f);
+        list.sizeDelta = new Vector2(ListSize, ListSize);
+        var options = list.gameObject.AddComponent<Button>();
+        UIKitButton.Simple(options, art, art.UiKit("icon-menu"));
+        filter = new AutoPickupFilter(canvas, art, font);
+        options.onClick.AddListener(filter.Open);
         SetVisible(false);
     }
 
-    internal void Align(float left, float top, float width) => ItemUi.TopLeft(rect, left, top, width, 31);
+    private void AddCaption(RectTransform parent, TMP_FontAsset font, AutoPickupMode mode, string english, string russian)
+    {
+        int index = (int)mode;
+        var caption = MenuStyle.Label(parent, mode.ToString(), font, MenuStyle.Translate(english, russian),
+            13, ItemUi.Muted, TextAlignmentOptions.Center);
+        var area = caption.rectTransform;
+        area.anchorMin = new Vector2(index / 3f, 0);
+        area.anchorMax = new Vector2((index + 1) / 3f, 1);
+        area.offsetMin = area.offsetMax = Vector2.zero;
+        labels[index] = caption;
+    }
+
+    internal bool IsOpen => filter.IsOpen;
+
+    internal void Align(float left, float top, float width)
+    {
+        ItemUi.TopLeft(rect, left, top, width, Height);
+        float segment = (width - ListSize - Gap - Inset * 2) / labels.Length;
+        float margin = Inset + segment / 2;
+        ItemUi.Stretch(handleArea, new Vector2(margin, 2), new Vector2(-margin, -2));
+        handle.rectTransform.sizeDelta = new Vector2(segment - 2, 0);
+    }
+
     internal void SetVisible(bool visible)
     {
+        if (!visible) filter.Close();
         if (rect.gameObject.activeSelf != visible) rect.gameObject.SetActive(visible);
     }
 
-    internal void Dispose() => ItemUi.Destroy(rect);
+    internal void Dispose()
+    {
+        filter.Dispose();
+        ItemUi.Destroy(rect);
+    }
 
     internal void Refresh()
     {
-        bool enabled = AutoPickup?.GetValue(null) is true;
-        if (previous != enabled)
-        {
-            previous = enabled;
-            track.color = enabled ? On : Off;
-            ItemUi.TopLeft(knob.rectTransform, enabled ? 17 : 2, 2, 11, 11);
-        }
+        if (IsOpen && !RecipePins.CanEdit(InventoryGui.instance)) filter.Close();
+        var mode = AutoPickupFilter.GetMode(Player.m_localPlayer);
+        if (previous == mode) return;
+        previous = mode;
+        slider.SetValueWithoutNotify((int)mode);
+        for (int i = 0; i < labels.Length; i++)
+            labels[i].color = i == (int)mode ? new Color32(29, 24, 18, 255) : ItemUi.Muted;
     }
 
-    private void Toggle()
+    private void ChangeMode(float value)
     {
-        if (!Player.m_localPlayer || AutoPickup?.GetValue(null) is not bool enabled) return;
-        AutoPickup.SetValue(null, !enabled);
-        Player.m_localPlayer.Message(MessageHud.MessageType.TopLeft,
-            "$hud_autopickup:" + (enabled ? "$hud_off" : "$hud_on"));
+        var player = Player.m_localPlayer;
+        if (!player) return;
+        AutoPickupFilter.SetMode(player, (AutoPickupMode)value);
         Refresh();
     }
 }
