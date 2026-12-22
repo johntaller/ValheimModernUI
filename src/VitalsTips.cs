@@ -43,11 +43,7 @@ internal sealed class VitalsTips
 
     internal void UseCanvas(Canvas target = null) => card.UseCanvas(target ? target : canvas);
 
-    internal void Clear()
-    {
-        card.Clear();
-        UseCanvas();
-    }
+    internal void Clear() => card.Clear();
 
     // Health: how much it recovers on each tick of the food and when the next one comes.
     internal void Health(Player player, Vector2 screen)

@@ -25,7 +25,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         internal ConfigEntryBase Entry;
         internal Selectable Control;
         internal string Label, Displayed;
-        internal Action<bool> ToggleCaption;
+        internal Action<bool> ToggleChanged;
         internal Action<string> ColorPreview;
 
         internal string Text => Control is Toggle toggle ? toggle.isOn.ToString() : ((GuiInputField)Control).text;
@@ -50,7 +50,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
             if (Control is Toggle toggle)
             {
                 toggle.SetIsOnWithoutNotify((bool)value);
-                ToggleCaption(toggle.isOn);
+                ToggleChanged?.Invoke(toggle.isOn);
                 return;
             }
             string text = Format(value);
@@ -190,7 +190,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
             if (minimum != null)
             {
                 var row = minimum.Control.transform.parent.gameObject;
-                fast.ToggleCaption += row.SetActive;
+                fast.ToggleChanged += row.SetActive;
                 row.SetActive(((Toggle)fast.Control).isOn);
             }
         }
@@ -201,7 +201,8 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
 
         var reset = MenuStyle.Button(content, art, font, MenuStyle.Translate("Reset settings", "Сбросить настройки"),
             ResetSettings, out _);
-        reset.gameObject.AddComponent<LayoutElement>().preferredHeight = 38;
+        MenuStyle.StyleButton(reset, art);
+        reset.gameObject.AddComponent<LayoutElement>().preferredHeight = 32;
     }
 
     private void ResetSettings()
@@ -223,12 +224,12 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
     {
         if (!config.TryGetEntry<T>(section, key, out var entry)) return null;
         var row = ItemUi.Rect(content, "Row");
-        row.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
-        var label = MenuStyle.Label(row, "Label", font, MenuStyle.Translate(english, russian), 17, ItemUi.Ink);
+        row.gameObject.AddComponent<LayoutElement>().preferredHeight = 36;
+        var label = MenuStyle.Label(row, "Label", font, MenuStyle.Translate(english, russian), 15, ItemUi.Ink);
         label.textWrappingMode = TextWrappingModes.NoWrap;
         label.enableAutoSizing = true;
         label.fontSizeMin = 12;
-        label.fontSizeMax = 17;
+        label.fontSizeMax = 15;
         ItemUi.Stretch(label.rectTransform, new Vector2(10 + indent, 0), new Vector2(typeof(T) == typeof(bool) ? -84 : -178, 0));
         var divider = ItemUi.Image(row, "Divider");
         divider.color = new Color32(74, 90, 87, 100);
@@ -243,23 +244,17 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         var rect = plate.rectTransform;
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1, 0.5f);
         rect.anchoredPosition = new Vector2(-10, 0);
-        rect.sizeDelta = new Vector2(typeof(T) == typeof(bool) ? 58 : 152, 30);
+        rect.sizeDelta = typeof(T) == typeof(bool)
+            ? new Vector2(UIKitToggleButton.Width, UIKitToggleButton.Height) : new Vector2(152, 28);
         var field = new Field { Entry = entry, Label = label.text };
         if (typeof(T) == typeof(bool))
         {
             var toggle = plate.gameObject.AddComponent<Toggle>();
-            var text = MenuStyle.Label(rect, "Value", font, "", 15, ItemUi.Ink, TextAlignmentOptions.Center);
-            ItemUi.Stretch(text.rectTransform, Vector2.zero, Vector2.zero);
-            void Show(bool on)
-            {
-                text.text = on ? MenuStyle.Translate("On", "Вкл.") : MenuStyle.Translate("Off", "Выкл.");
-                text.color = on ? ItemUi.Accent : ItemUi.Muted;
-            }
-            toggle.onValueChanged.AddListener(on => field.ToggleCaption(on));
+            plate.enabled = false;
+            UIKitToggleButton.Attach(toggle, art);
+            toggle.onValueChanged.AddListener(on => field.ToggleChanged?.Invoke(on));
             toggle.onValueChanged.AddListener(_ => HideError());
             field.Control = toggle;
-            field.ToggleCaption = Show;
-            Show(toggle.isOn);
         }
         else
         {

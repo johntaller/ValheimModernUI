@@ -5,7 +5,7 @@ using HarmonyLib;
 
 namespace ValheimNewUI;
 
-// Keep unread entries independent of the capped, chronological journal history.
+// Keep unread entries independent of the chronological journal history.
 internal static class NewDiscoveries
 {
     private const string Key = "ValheimNewUI.Unread";
@@ -16,8 +16,6 @@ internal static class NewDiscoveries
     private static string stored;
     internal static int Revision { get; private set; }
     internal static int Announcements { get; private set; }
-
-    internal static void Announce() => Announcements++;
 
     private static readonly HashSet<string> visible = new(StringComparer.Ordinal);
     private static readonly HashSet<string> catalog = new(StringComparer.Ordinal);
@@ -130,10 +128,15 @@ internal static class NewDiscoveries
     internal static void Record(Player player, string id)
     {
         if (player != Player.m_localPlayer) return;
-        Announce();
         Sync();
-        if (Add(id)) Save();
-        else Revision++;
+        if (!Add(id))
+        {
+            Revision++;
+            return;
+        }
+        Save();
+        // QueueUnlockMsg also covers station upgrades and other notices with no journal entry.
+        if (Visible().Contains(id)) Announcements++;
     }
 
     internal static void ReadSection(HashSet<string> ids)

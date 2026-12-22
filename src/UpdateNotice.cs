@@ -34,6 +34,10 @@ internal sealed class UpdateNotice : IDisposable
     private RectTransform root;
     private GameObject attachedMenu, previousSelection;
     private Button laterButton;
+    private JournalScroll notes;
+    private TextMeshProUGUI notesLabel;
+    private RectTransform panelRect, actions;
+    private int scrollFrame = -1;
 
     internal static string Installed { get; } = ReadInstalled();
 
@@ -148,10 +152,28 @@ internal sealed class UpdateNotice : IDisposable
         {
             previousSelection = events ? events.currentSelectedGameObject : null;
             root.gameObject.SetActive(true);
+            LayoutNotes();
             visibleNotice = this;
         }
         var selected = events ? events.currentSelectedGameObject : null;
         if (events && (!selected || !selected.transform.IsChildOf(root))) laterButton.Select();
+        if (notes != null && scrollFrame != Time.frameCount)
+        {
+            scrollFrame = Time.frameCount;
+            float overflow = notes.Content.rect.height - notes.Scroll.viewport.rect.height;
+            if (overflow > 0)
+            {
+                float stick = ZInput.GetJoyRightStickY();
+                float delta = Mathf.Abs(stick) > 0.2f ? stick * 320 * Time.unscaledDeltaTime : 0;
+                if (ZInput.GetKeyDown(KeyCode.PageDown, false)) delta -= notes.Scroll.viewport.rect.height * 0.9f;
+                if (ZInput.GetKeyDown(KeyCode.PageUp, false)) delta += notes.Scroll.viewport.rect.height * 0.9f;
+                if (delta != 0)
+                {
+                    notes.Scroll.StopMovement();
+                    notes.Scroll.verticalNormalizedPosition = Mathf.Clamp01(notes.Scroll.verticalNormalizedPosition + delta / overflow);
+                }
+            }
+        }
         if (root.GetSiblingIndex() != root.parent.childCount - 1) root.SetAsLastSibling();
     }
 
@@ -170,26 +192,30 @@ internal sealed class UpdateNotice : IDisposable
 
         var panel = ItemUi.Image(root, "Panel", art["panel"]);
         panel.raycastTarget = true;
-        HudStyle.Center(panel.rectTransform, 0, 0, 560, 236);
+        var bodyFont = SettingsMenu.FindSans(menu.transform) ?? font;
+        panelRect = panel.rectTransform;
+        HudStyle.Center(panelRect, 0, 0, 560, 506);
+        BuildNotes(panel.transform, bodyFont);
 
         var title = MenuStyle.Label(panel.transform, "Title", HudStyle.BrandFont(font),
-            MenuStyle.Translate("Update available", "Доступно обновление"), 26, ItemUi.Accent);
+            MenuStyle.Translate("Heimdallr update available", "Доступно обновление Heimdallr"), 26, ItemUi.Accent);
         title.fontStyle = FontStyles.Normal;
         CraftingMenu.Put(title.rectTransform, 26, 18, 26, 36);
         var rule = ItemUi.Image(panel.transform, "Rule", art["meter-fill"]);
         rule.color = MenuStyle.Edge;
         CraftingMenu.Put(rule.rectTransform, 24, 60, 24, 2);
 
-        var text = MenuStyle.Label(panel.transform, "Text", font, MenuStyle.Translate(
-                $"Valheim Modern UI <color=#E8BC77>{release.Version}</color> is out.\nYou have {Installed}.",
-                $"Вышла Valheim Modern UI <color=#E8BC77>{release.Version}</color>.\nУ вас установлена {Installed}."),
-            18, ItemUi.Ink, TextAlignmentOptions.TopLeft);
-        text.textWrappingMode = TextWrappingModes.Normal;
-        text.richText = true;
-        CraftingMenu.Put(text.rectTransform, 26, 76, 26, 64);
+        var text = MenuStyle.Label(panel.transform, "Version", bodyFont, MenuStyle.Translate(
+                $"Installed  {Installed}     Available  <color=#E8BC77>{release.Version}</color>",
+                $"Установлена  {Installed}     Доступна  <color=#E8BC77>{release.Version}</color>"),
+            16, ItemUi.Ink);
+        text.enableAutoSizing = true;
+        text.fontSizeMin = 12;
+        text.fontSizeMax = 16;
+        CraftingMenu.Put(text.rectTransform, 26, 66, 26, 30);
 
         var buttons = ItemUi.Rect(panel.transform, "Buttons");
-        CraftingMenu.Put(buttons, 24, 166, 24, 44);
+        actions = buttons;
         var download = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Download", "Скачать"), Download, out _, 17);
         laterButton = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Later", "Позже"), Close, out _, 17);
         var skip = MenuStyle.Button(buttons, art, font, MenuStyle.Translate("Skip version", "Пропустить версию"), Skip, out _, 17);
@@ -199,10 +225,45 @@ internal sealed class UpdateNotice : IDisposable
         Place(skip, 0, 186);
         Place(laterButton, 196, 110);
         Place(download, 318, 194);
+        MenuStyle.StyleButton(skip, art);
+        MenuStyle.StyleButton(laterButton, art);
+        MenuStyle.StyleButton(download, art);
         Link(skip, download, laterButton);
         Link(laterButton, skip, download);
         Link(download, laterButton, skip);
-        download.image.sprite = art["selected"];
+        download.GetComponentInChildren<TMP_Text>().color = ItemUi.Accent;
+    }
+
+    private void BuildNotes(Transform parent, TMP_FontAsset font)
+    {
+        var heading = MenuStyle.Label(parent, "Changes", HudStyle.BrandFont(font),
+            MenuStyle.Translate("What's new", "Что изменилось"), 20, ItemUi.Accent);
+        CraftingMenu.Put(heading.rectTransform, 26, 98, 26, 28);
+        notes = new JournalScroll(parent, art, "ReleaseNotes");
+        string body = release.Notes.Length > 0 ? release.Notes :
+            MenuStyle.Translate("No release notes were provided.", "У этого выпуска нет описания изменений.");
+        var label = MenuStyle.Label(notes.Content, "Notes", font, body, 16, ItemUi.Ink, TextAlignmentOptions.TopLeft);
+        label.richText = false;
+        label.parseCtrlCharacters = false;
+        label.textWrappingMode = TextWrappingModes.Normal;
+        label.overflowMode = TextOverflowModes.Overflow;
+        ItemUi.Stretch(label.rectTransform, Vector2.zero, Vector2.zero);
+        notesLabel = label;
+        CraftingMenu.Put(notes.Root, 26, 130, 26, 300);
+    }
+
+    private void LayoutNotes()
+    {
+        // TMP initializes the menu font when the modal first becomes active.
+        float width = notes.Scroll.viewport.rect.width;
+        float contentHeight = Mathf.Ceil(notesLabel.GetPreferredValues(notesLabel.text, width, Mathf.Infinity).y) + 6;
+        notes.SetHeight(contentHeight);
+        float visible = Mathf.Clamp(contentHeight, 34, 300);
+        float height = 206 + visible;
+        panelRect.sizeDelta = new Vector2(560, height);
+        panelRect.localScale = Vector3.one * Mathf.Min(1, (root.rect.height - 28) / height, (root.rect.width - 28) / 560);
+        CraftingMenu.Put(notes.Root, 26, 130, 26, visible);
+        CraftingMenu.Put(actions, 24, height - 64, 24, 44);
     }
 
     private static void Link(Button button, Button left, Button right) => button.navigation = new Navigation
@@ -271,6 +332,9 @@ internal sealed class UpdateNotice : IDisposable
         if (root) ItemUi.Destroy(root);
         root = null;
         laterButton = null;
+        notes = null;
+        panelRect = actions = null;
+        notesLabel = null;
         attachedMenu = null;
     }
 

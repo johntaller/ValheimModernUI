@@ -9,6 +9,8 @@ namespace ValheimNewUI;
 internal static class CombatFonts
 {
     // Change the live labels only. Both native HUD record types are private.
+    private static readonly System.Reflection.FieldInfo Gui = AccessTools.Field(
+        AccessTools.Inner(typeof(EnemyHud), "HudData"), "m_gui");
     private static readonly System.Reflection.FieldInfo Name = AccessTools.Field(
         AccessTools.Inner(typeof(EnemyHud), "HudData"), "m_name");
     private static readonly System.Reflection.FieldInfo Number = AccessTools.Field(
@@ -19,15 +21,19 @@ internal static class CombatFonts
     // ShowHud is called repeatedly for the same character. Resize only on creation.
     [HarmonyPrefix, HarmonyPatch(typeof(EnemyHud), "ShowHud")]
     private static void BeforeShowName(Character __0, IDictionary ___m_huds, out bool __state) =>
-        __state = NativeMessagePatch.Enabled && __0 && __0 is not Player && !___m_huds.Contains(__0);
+        __state = NativeMessagePatch.Enabled && __0 && !___m_huds.Contains(__0);
 
     [HarmonyPostfix, HarmonyPatch(typeof(EnemyHud), "ShowHud")]
     private static void ShowName(Character __0, IDictionary ___m_huds, bool __state)
     {
         if (!__state || ___m_huds[__0] is not { } entry) return;
-        if (Name?.GetValue(entry) is not TMP_Text label || !label) return;
-        if (!__0.IsBoss() && label.transform.parent.Find("Health") is RectTransform health)
+        if (!__0.IsBoss() && Gui.GetValue(entry) is GameObject gui &&
+            gui.transform.Find("Health") is RectTransform health)
+        {
             MobHealth.Attach(health, __0);
+            gui.AddComponent<WorldIndicator>().Source = __0.transform;
+        }
+        if (Name?.GetValue(entry) is not TMP_Text label || !label) return;
         Apply(label);
         label.fontSize *= NameScale;
         if (label.enableAutoSizing) label.fontSizeMax *= NameScale;

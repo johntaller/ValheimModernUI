@@ -13,10 +13,12 @@ internal sealed class UpdateRelease
 
     internal string Version { get; }
     internal string Page { get; }
+    internal string Notes { get; }
 
-    private UpdateRelease(VersionTag tag)
+    private UpdateRelease(VersionTag tag, string body)
     {
         Version = tag.Version;
+        Notes = FormatNotes(body);
         Page = ReleasePages + Uri.EscapeDataString(tag.Tag);
     }
 
@@ -34,6 +36,7 @@ internal sealed class UpdateRelease
     {
         private readonly VersionTag current;
         private VersionTag best;
+        private string body;
 
         internal Search(string installed) => current = Parse(installed);
 
@@ -47,14 +50,28 @@ internal sealed class UpdateRelease
                 var tag = Parse(raw);
                 if (tag == null || (current.Pre.Length == 0 &&
                     (tag.Pre.Length != 0 || release["prerelease"] is not JValue { Value: false }))) continue;
-                if (best == null || Compare(tag, best) > 0) best = tag;
+                if (best != null && Compare(tag, best) <= 0) continue;
+                best = tag;
+                body = release["body"] is JValue { Value: string text } ? text : null;
             }
         }
 
         // A skipped latest version also suppresses older versions from other pages.
         internal UpdateRelease Result(string skipped) =>
             best == null || Compare(best, current) <= 0 || best.Version == Parse(skipped)?.Version
-                ? null : new UpdateRelease(best);
+                ? null : new UpdateRelease(best, body);
+    }
+
+    // Display GitHub's body as plain text. Never interpret remote markup as TMP tags.
+    private static string FormatNotes(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return "";
+        string text = body.Replace("\r\n", "\n").Replace('\r', '\n');
+        text = Regex.Replace(text, @"(?m)^[ \t]{0,3}#{1,6}[ \t]+", "");
+        text = Regex.Replace(text, @"(?m)^([ \t]*)[-*+][ \t]+", "$1- ");
+        text = Regex.Replace(text, @"!?\[([^\]\n]+)\]\([^()\n]+\)", "$1");
+        text = text.Replace("**", "").Replace("\u0060", "");
+        return Regex.Replace(text, @"\n{3,}", "\n\n").Trim();
     }
 
     internal static string Normalize(string version) => Parse(version)?.Version;

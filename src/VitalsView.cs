@@ -405,10 +405,13 @@ internal sealed class VitalsView
         if (!expanded || !VitalsTips.Pointer(out var screen))
         {
             tips.Clear();
+            tips.UseCanvas();
             return;
         }
         if (CraftingMenu.ShowPlayerTip(tips, screen)) return;
-        tips.UseCanvas();
+        var inventory = InventoryGui.instance;
+        var panel = inventory ? inventory.m_inventoryRoot : null;
+        tips.UseCanvas(panel ? panel.GetComponentInParent<Canvas>(true)?.rootCanvas : null);
         var camera = tips.Camera;
         var effect = effects.At(screen, camera);
         if (effect)

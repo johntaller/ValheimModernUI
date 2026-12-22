@@ -54,6 +54,27 @@ if (search.Result("v1.4.0") != null) throw new Exception("Skipping must apply ac
 Console.WriteLine("PASS skipped release suppresses older pages");
 passed++;
 
+var newest = Release("1.8.0");
+newest["body"] = "## Changes\r\n* **New** button\r\n- [Fix](https://example.com)\n\n\nИсправления";
+var older = Release("1.7.0");
+older["body"] = "Old notes";
+search.AddPage(new JArray(newest));
+search.AddPage(new JArray(older));
+if (search.Result(null)?.Notes != "Changes\n- New button\n- Fix\n\nИсправления")
+    throw new Exception("Displayed the wrong notes or left Markdown formatting.");
+Console.WriteLine("PASS newest release notes across pages");
+passed++;
+
+foreach (var value in new JToken[] { JValue.CreateNull(), new JObject(), new JValue("   "), null })
+{
+    var missing = Release("1.9.0");
+    if (value != null) missing["body"] = value;
+    if (UpdateRelease.Find(new[] { older, missing }, "1.0.0", null)?.Notes != "")
+        throw new Exception("A release without notes must not inherit another version's description.");
+}
+Console.WriteLine("PASS absent, blank and invalid notes");
+passed++;
+
 if (args.Length != 0)
 {
     if (args.Length != 2) throw new ArgumentException("Pass a GitHub payload path and its expected release tag, or no arguments.");

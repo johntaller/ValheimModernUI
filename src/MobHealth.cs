@@ -30,6 +30,8 @@ internal sealed class MobHealth : MonoBehaviour
     private void LateUpdate()
     {
         if (!owner) return;
+        var player = Player.m_localPlayer;
+        gauge.SetFriendly(player && !BaseAI.IsEnemy(player, owner));
         float fill = Mathf.Clamp01(owner.GetHealthPercentage());
         trail = Mathf.Max(fill, trail - Time.deltaTime * 0.45f);
         gauge.Set(fill, trail, 0, -1, 0, 0);

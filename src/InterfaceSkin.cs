@@ -99,6 +99,7 @@ internal sealed class InterfaceSkin : IDisposable
         bool building = Hud.IsPieceSelectionVisible();
         bool busy = player && (player.IsTeleporting() || player.IsAttached() || player.IsAttachedToShip() || StoreGui.IsVisible());
         worldInteractions?.Refresh(player, visible && !covered && !inventoryOpen && !building && !busy, theme.CookingTimerDistance);
+        WorldIndicator.Sort(player);
         mapHud?.Refresh(player, visible && !mapOpen && !inventoryOpen, theme.CompassHighlightDistance,
             theme.CompassMarkerDistance);
         LifeNotices.Observe(player);
@@ -108,7 +109,7 @@ internal sealed class InterfaceSkin : IDisposable
         combat?.Refresh(player, visible && !covered && !inventoryOpen && !building && !(player && player.IsTeleporting()));
         notifications?.Refresh(covered, traderMenu.Panel ? traderMenu.Panel : worldInteractions.BuildCard);
         actionProgress?.Refresh(hud, player, visible && !covered);
-        keyHints.Refresh(true);
+        keyHints.Refresh(!player || !(player.InBed() || player.IsSleeping()));
         if (vitals == null && worldRoot && hud.m_crosshair && hud.m_healthBarRoot && hud.m_staminaBar2Root)
         {
             var canvas = worldRoot.GetComponentInParent<Canvas>(true);

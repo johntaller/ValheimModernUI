@@ -496,7 +496,6 @@ internal static class NativeMessagePatch
         }
         if (notice.IsDiscovery)
         {
-            NewDiscoveries.Announce();
             Discoveries.Add(notice);
             return;
         }
