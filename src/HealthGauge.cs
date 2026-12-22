@@ -24,19 +24,37 @@ internal sealed class HealthGauge : MaskableGraphic
     private float fill, trail, flash, pulse = -1, recovery = -1, hurt, grow, alarm;
     private float shownFill = -1, shownTrail, shownFlash, shownPulse, shownRecovery, shownHurt, shownGrow, shownAlarm;
 
-    private BloodSwirl swirl;
-
-    protected override void Awake()
+    internal void AddBloodSwirl()
     {
-        base.Awake();
-        if (GetComponent<MobHealth>()) return;
         // Slow swirls of darker and lighter blood drift inside the fill, so it never reads as a
         // flat slab of red.
         var layer = ItemUi.Rect(transform, "BloodSwirl");
         ItemUi.Stretch(layer, Vector2.zero, Vector2.zero);
-        swirl = layer.gameObject.AddComponent<BloodSwirl>();
+        var swirl = layer.gameObject.AddComponent<BloodSwirl>();
         swirl.Owner = this;
         swirl.raycastTarget = false;
+    }
+
+    // Draw the same fine outline and bronze tip on overhead bars and player cards.
+    internal void LayoutHorizontal(float width, float height)
+    {
+        HudStyle.Center(rectTransform, 0, 0, height * 3, width * 3);
+        rectTransform.localRotation = Quaternion.Euler(0, 0, -90);
+        rectTransform.localScale = Vector3.one / 3;
+    }
+
+    private Color borderColor = Border, trackTop = TrackTop, trackBottom = TrackBottom;
+    private Color seamColor = new Color32(255, 128, 118, 255);
+
+    internal void SetResourceColor(Color color)
+    {
+        fillCenter = color;
+        fillEdge = Color.Lerp(color, Color.black, 0.38f);
+        borderColor = Color.Lerp(color, Color.black, 0.55f);
+        trackTop = Color.Lerp(color, Color.black, 0.83f);
+        trackBottom = Color.Lerp(color, Color.black, 0.74f);
+        seamColor = Color.Lerp(color, Color.white, 0.55f);
+        SetVerticesDirty();
     }
 
     private bool friendly;
@@ -122,13 +140,13 @@ internal sealed class HealthGauge : MaskableGraphic
         Body(polygon, cx, top + Outline + 1, bottom - Outline - 1, half + Outline + 1);
         Fan(mesh, polygon, _ => Shade);
         Body(polygon, cx, top + Outline, bottom - Outline, half + Outline);
-        var border = Color.Lerp(friendly ? new Color32(24, 89, 49, 255) : Border, Halo, Mathf.Max(flash * 0.6f, alarm));
+        var border = Color.Lerp(friendly ? new Color32(24, 89, 49, 255) : borderColor, Halo, Mathf.Max(flash * 0.6f, alarm));
         Fan(mesh, polygon, _ => border);
 
         float height = top - bottom;
         Body(polygon, cx, top, bottom, half);
-        Color bottomColor = friendly ? new Color32(14, 53, 32, 250) : TrackBottom;
-        Color topColor = friendly ? new Color32(8, 36, 23, 250) : TrackTop;
+        Color bottomColor = friendly ? new Color32(14, 53, 32, 250) : trackBottom;
+        Color topColor = friendly ? new Color32(8, 36, 23, 250) : trackTop;
         Fan(mesh, polygon, p => Color.Lerp(bottomColor, topColor, (p.y - bottom) / height));
 
         float fillTop = bottom + height * Mathf.Clamp01(fill);
@@ -152,7 +170,7 @@ internal sealed class HealthGauge : MaskableGraphic
             }
             Strips(mesh, cx, half, x => Clip(polygon, cx, x, fillTop - seam, false, 0), Tint);
             // A light seam along the fill's leading edge.
-            var lit = friendly ? new Color32(193, 255, 202, 255) : new Color32(255, 128, 118, 255);
+            Color lit = friendly ? new Color32(193, 255, 202, 255) : seamColor;
             Strips(mesh, cx, half, x => Clip(polygon, cx, x, fillTop, true, fillTop - seam), p =>
                 Color.Lerp(Tint(p), lit, 0.6f * Mathf.Clamp01(1 - (fillTop - Mathf.Abs(p.x - cx) - p.y) / seam)));
             if (recovery >= 0)

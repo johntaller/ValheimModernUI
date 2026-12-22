@@ -19,9 +19,7 @@ internal sealed class MobHealth : MonoBehaviour
         // The player gauge is vertical. Rotate it so the same tips and damage trail run left to right.
         float width = Mathf.Max(40, health.rect.width);
         float height = Mathf.Clamp(health.rect.height, 11, 14);
-        HudStyle.Center(rect, 0, 0, height * 3, width * 3);
-        rect.localRotation = Quaternion.Euler(0, 0, -90);
-        rect.localScale = Vector3.one / 3;
+        bar.gauge.LayoutHorizontal(width, height);
         foreach (var image in health.GetComponentsInChildren<Image>(true))
             image.enabled = false;
         bar.LateUpdate();

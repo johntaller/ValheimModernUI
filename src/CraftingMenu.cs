@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
@@ -33,6 +34,8 @@ internal sealed class CraftingMenu : IDisposable
     private readonly RectTransform scrollViewport;
     private readonly TextMeshProUGUI categoryLabel, categoryMark, empty, title, identity;
     private readonly Button categoryButton;
+    private readonly RectTransform foodSortRow;
+    private FoodStat foodSort;
     private readonly CharacterPage sheet;
     private readonly JournalScroll report;
     private readonly TextMeshProUGUI reportText, loreLabel;
@@ -194,6 +197,13 @@ internal sealed class CraftingMenu : IDisposable
         empty = MenuStyle.Label(filters, "EmptyRecipes", font, "", 14, ItemUi.Muted, TextAlignmentOptions.Center);
         empty.textWrappingMode = TextWrappingModes.Normal;
         Put(empty.rectTransform, 9, 100, 9, 52);
+        foodSortRow = ItemUi.Rect(filters, "FoodSort");
+        Put(foodSortRow, 0, 71, 0, 28);
+        foodSortRow.gameObject.AddComponent<HorizontalLayoutGroup>().spacing = 4;
+        AddFoodButton(FoodStat.Health, MenuStyle.Translate("Health", "Здоровье"));
+        AddFoodButton(FoodStat.Stamina, MenuStyle.Translate("Stamina", "Выносливость"));
+        AddFoodButton(FoodStat.Eitr, MenuStyle.Translate("Eitr", "Эйтр"));
+        foodSortRow.gameObject.SetActive(false);
         choices = MakeCategories();
         current = this;
     }
@@ -212,6 +222,45 @@ internal sealed class CraftingMenu : IDisposable
         return input;
     }
 
+    private void AddFoodButton(FoodStat stat, string name)
+    {
+        var face = ItemUi.Image(foodSortRow, stat.ToString(), art["button"]);
+        face.raycastTarget = true;
+        var button = face.gameObject.AddComponent<Button>();
+        button.targetGraphic = face;
+        button.colors = MenuStyle.Palette;
+        style.Claim(face);
+        var icon = ItemUi.Rect(face.transform, "Icon");
+        HudStyle.Center(icon, 0, 0, 18, 18);
+        icon.gameObject.AddComponent<FoodStatIcon>().Setup(stat);
+        if (Gui.m_repairButton && Gui.m_repairButton.TryGetComponent<UITooltip>(out var source))
+        {
+            var tip = face.gameObject.AddComponent<UITooltip>();
+            tip.m_tooltipPrefab = source.m_tooltipPrefab;
+            tip.m_text = MenuStyle.Translate($"Sort by {name} (highest first)", $"{name} по убыванию");
+        }
+        button.onClick.AddListener(() =>
+        {
+            foodSort = foodSort == stat ? FoodStat.None : stat;
+            foreach (Transform child in foodSortRow)
+                child.GetComponent<Image>().sprite = art[foodSort != FoodStat.None && child == face.transform ? "selected" : "button"];
+            pendingFilter = true;
+        });
+    }
+
+    private void SetCategory(Category value)
+    {
+        category = value;
+        categoryLabel.text = CategoryTitle(value);
+        bool show = value == Category.Food;
+        if (foodSortRow.gameObject.activeSelf == show) return;
+        foodSortRow.gameObject.SetActive(show);
+        var offset = new Vector2(0, show ? 33 : -33);
+        scrollViewport.offsetMax -= offset;
+        if (Gui.m_recipeListScroll) ((RectTransform)Gui.m_recipeListScroll.transform).offsetMax -= offset;
+        empty.rectTransform.anchoredPosition -= offset;
+    }
+
     private RectTransform MakeCategories()
     {
         var background = ItemUi.Image(filters, "RecipeCategories", art["panel"]);
@@ -225,8 +274,7 @@ internal sealed class CraftingMenu : IDisposable
             Category value = categories[i];
             var button = MenuStyle.Button(panel, art, font, CategoryTitle(value), () =>
             {
-                category = value;
-                categoryLabel.text = CategoryTitle(value);
+                SetCategory(value);
                 panel.gameObject.SetActive(false);
                 categoryButton.Select();
                 pendingFilter = true;
@@ -244,7 +292,7 @@ internal sealed class CraftingMenu : IDisposable
         var menu = current;
         if (menu?.Gui != gui || !RecipePins.CanEdit(gui)) return;
         menu.Open(Page.Craft);
-        menu.category = Category.All;
+        menu.SetCategory(Category.All);
         menu.search.SetTextWithoutNotify("");
         menu.query = "";
         menu.resourceFilter = item.m_shared.m_name;
@@ -579,29 +627,52 @@ internal sealed class CraftingMenu : IDisposable
         private static readonly System.Reflection.PropertyInfo Element = AccessTools.Property(Pair, "InterfaceElement");
 
         // The game sorts its private RecipeDataPair list after creating the buttons.
-        // Move each pair with its button, preserving native order within both groups.
+        // Keep pins first and preserve native order for ties, moving each button with its recipe.
         private static void Prioritize(CraftingMenu menu, System.Collections.IList pairs)
         {
-            if (menu.pins.Ids.Count == 0 || !menu.Gui.InCraftTab()) return;
+            var stat = menu.category == Category.Food ? menu.foodSort : FoodStat.None;
+            bool usePins = menu.pins.Ids.Count != 0 && menu.Gui.InCraftTab();
+            if (!usePins && stat == FoodStat.None) return;
             var pinned = new List<object>();
             var other = new List<object>();
             foreach (object pair in pairs)
             {
                 var recipe = (Recipe)RecipeProperty.GetValue(pair);
-                if (RecipePins.CanPin(recipe) && menu.pins.Contains(RecipePins.Id(recipe)))
+                if (usePins && RecipePins.CanPin(recipe) && menu.pins.Contains(RecipePins.Id(recipe)))
                 {
                     pinned.Add(pair);
                     GoldFrame.Create(((GameObject)Element.GetValue(pair)).transform, false);
                 }
                 else other.Add(pair);
             }
-            if (pinned.Count == 0) return;
-            pinned.AddRange(other);
-            for (int i = 0; i < pinned.Count; i++)
+            if (pinned.Count == 0 && stat == FoodStat.None) return;
+            int i = 0;
+            Place(pinned);
+            Place(other);
+
+            void Place(List<object> group)
             {
-                pairs[i] = pinned[i];
-                var row = (RectTransform)((GameObject)Element.GetValue(pinned[i])).transform;
-                row.anchoredPosition = new Vector2(0, -i * menu.Gui.m_recipeListSpace);
+                IEnumerable<object> ordered = stat == FoodStat.None ? group : group.OrderByDescending(Bonus);
+                foreach (var pair in ordered)
+                {
+                    pairs[i] = pair;
+                    var row = (RectTransform)((GameObject)Element.GetValue(pair)).transform;
+                    row.anchoredPosition = new Vector2(0, -i * menu.Gui.m_recipeListSpace);
+                    i++;
+                }
+            }
+
+            float Bonus(object pair)
+            {
+                var recipe = (Recipe)RecipeProperty.GetValue(pair);
+                var item = recipe.m_item.m_itemData.m_shared;
+                return stat switch
+                {
+                    FoodStat.Health => item.m_food,
+                    FoodStat.Stamina => item.m_foodStamina,
+                    FoodStat.Eitr => item.m_foodEitr,
+                    _ => 0
+                };
             }
         }
 

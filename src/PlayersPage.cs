@@ -122,9 +122,8 @@ internal sealed class PlayersPage
         private const float Padding = 10, PortraitSize = 100, ContentLeft = 122;
         private const float PortraitTop = 34, PowerTop = PortraitTop + PortraitSize + 4;
         private const float HeaderHeight = 30, ButtonSize = 30, ButtonStep = 34;
-        private static readonly Color32 HealthColor = new(150, 48, 46, 255);
-        private static readonly Color32 EitrColor = new(101, 58, 151, 255);
-        private static readonly Color32 StaminaColor = new(111, 82, 25, 255);
+        private static readonly Color32 EitrColor = new(151, 81, 209, 255);
+        private static readonly Color32 StaminaColor = new(202, 143, 28, 255);
         private readonly TextMeshProUGUI name, self, level, location, armor, skill, retakeLabel;
         private readonly Button map, pin;
         private readonly Image pinIcon;
@@ -197,9 +196,9 @@ internal sealed class PlayersPage
             armor = MenuStyle.Label(Rect, "Armor", font, "", 14, ItemUi.Ink);
             skill = MenuStyle.Label(Rect, "BestSkill", font, "", 14, ItemUi.Muted);
             skill.textWrappingMode = TextWrappingModes.NoWrap;
-            health = new Meter(Rect, art, font, "Health", "Здоровье", HealthColor, tooltipPrefab);
-            eitr = new Meter(Rect, art, font, "Eitr", "Эйтр", EitrColor, tooltipPrefab);
-            stamina = new Meter(Rect, art, font, "Stamina", "Выносливость", StaminaColor, tooltipPrefab);
+            health = new Meter(Rect, font, "Health", "Здоровье", tooltipPrefab);
+            eitr = new Meter(Rect, font, "Eitr", "Эйтр", tooltipPrefab, EitrColor);
+            stamina = new Meter(Rect, font, "Stamina", "Выносливость", tooltipPrefab, StaminaColor);
         }
 
         private Button IconButton(string id, Sprite sprite, Action click, out Image glyph)
@@ -247,10 +246,10 @@ internal sealed class PlayersPage
             float portraitBottom = powerCell.Entry.Rect.gameObject.activeSelf
                 ? PowerTop + powerCell.Entry.Rect.rect.height : PortraitTop + PortraitSize;
             float bars = Mathf.Max(portraitBottom - meterHeight, 64 + effectRows * StatusEffectHud.RowStep);
-            health.Draw(bars, 18, player.Health, player.MaxHealth, player.Dead ? MenuStyle.Translate("Dead", "Погиб") : null);
+            health.Draw(bars, contentWidth, 18, player.Health, player.MaxHealth, player.Dead ? MenuStyle.Translate("Dead", "Погиб") : null);
             eitr.Visible = hasEitr;
-            if (hasEitr) eitr.Draw(bars + 21, 16, player.Eitr.x, player.Eitr.y);
-            stamina.Draw(bars + (hasEitr ? 40 : 21), 16, player.Stamina.x, player.Stamina.y,
+            if (hasEitr) eitr.Draw(bars + 21, contentWidth, 16, player.Eitr.x, player.Eitr.y);
+            stamina.Draw(bars + (hasEitr ? 40 : 21), contentWidth, 16, player.Stamina.x, player.Stamina.y,
                 player.IsSelf || player.Stamina.y > 0 ? null : "—");
             return bars + meterHeight + Padding;
         }
@@ -385,42 +384,37 @@ internal sealed class PlayersPage
         private sealed class Meter
         {
             private readonly RectTransform track;
-            private readonly Image fill;
+            private readonly HealthGauge gauge;
             private readonly TextMeshProUGUI label;
 
             internal bool Visible { set => track.gameObject.SetActive(value); }
 
-            internal Meter(Transform parent, Artwork art, TMP_FontAsset font, string title, string russian, Color color,
-                GameObject tooltipPrefab)
+            internal Meter(Transform parent, TMP_FontAsset font, string title, string russian,
+                GameObject tooltipPrefab, Color? color = null)
             {
-                var frame = ItemUi.Image(parent, title, art["meter-fill"]);
-                frame.color = MenuStyle.Edge;
-                track = frame.rectTransform;
-                var well = ItemUi.Image(track, "Track", art["meter-fill"]);
-                well.color = MenuStyle.Dark;
-                ItemUi.Stretch(well.rectTransform, Vector2.one, -Vector2.one);
-                fill = ItemUi.Image(well.transform, "Fill", art["meter-fill"]);
-                fill.color = color;
-                fill.type = Image.Type.Filled;
-                fill.fillMethod = Image.FillMethod.Horizontal;
-                ItemUi.Stretch(fill.rectTransform, Vector2.zero, Vector2.zero);
+                track = ItemUi.Rect(parent, title);
+                gauge = ItemUi.Rect(track, "Gauge").gameObject.AddComponent<HealthGauge>();
+                gauge.raycastTarget = false;
+                if (color.HasValue) gauge.SetResourceColor(color.Value);
                 label = MenuStyle.Label(track, "Value", font, "", title == "Health" ? 14 : 12, ItemUi.Ink,
                     TextAlignmentOptions.Center);
                 label.fontStyle = FontStyles.Bold;
                 label.textWrappingMode = TextWrappingModes.NoWrap;
                 label.overflowMode = TextOverflowModes.Overflow;
                 ItemUi.Stretch(label.rectTransform, Vector2.zero, Vector2.zero);
-                var tip = Tooltip(frame.gameObject, tooltipPrefab);
+                var tip = Tooltip(label.gameObject, tooltipPrefab);
                 if (!tip) return;
-                frame.raycastTarget = true;
+                label.raycastTarget = true;
                 tip.m_text = MenuStyle.Translate(title, russian);
             }
 
-            internal void Draw(float y, float height, float value, float max, string state = null)
+            internal void Draw(float y, float width, float height, float value, float max, string state = null)
             {
                 CraftingMenu.Put(track, ContentLeft, y, Padding, height);
                 value = Mathf.Clamp(value, 0, max);
-                fill.fillAmount = max > 0 && state == null ? value / max : 0;
+                gauge.LayoutHorizontal(width, height);
+                float fraction = max > 0 && state == null ? value / max : 0;
+                gauge.Set(fraction, fraction, 0, -1, 0, 0);
                 label.text = state ?? $"{Mathf.CeilToInt(value)} / {Mathf.CeilToInt(max)}";
             }
         }

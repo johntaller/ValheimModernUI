@@ -105,6 +105,11 @@ internal sealed class MenuStyle : IDisposable
 
     internal static readonly Color32 MutedScrollbar = new(142, 164, 155, 218);
 
+    // Metal pile icons also start with "bar_" (e.g. bar_copper_stack).
+    internal static bool IsMeterSprite(string name) => name is
+        "bar_gradient" or "bar_gradient_8" or "bar_gradient_16" or "bar_gradient_40" or
+        "bar_food_8" or "bar_monster_hp_5" or "bar_monster_hp_20" or "bar_stagger";
+
     internal static ColorBlock Palette => new()
     {
         normalColor = Color.white,
@@ -133,7 +138,7 @@ internal sealed class MenuStyle : IDisposable
                 "selection_frame" or "woodpanel_mask" => "selected",
                 "button" or "button_tab" or "button_small" => "button",
                 _ when source.StartsWith("woodpanel") => "panel",
-                _ when source.StartsWith("bar_") => "meter-fill",
+                _ when IsMeterSprite(source) => "meter-fill",
                 _ => null
             };
             if (role != null) Sprite(image, role, new Color(1, 1, 1, image.color.a));

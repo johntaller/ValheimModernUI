@@ -83,6 +83,7 @@ internal sealed class VitalsView
             healthRoot.anchoredPosition = new Vector2(12, BlockBottom - GaugeFoot);
             healthRoot.sizeDelta = new Vector2(GaugeWidth, GaugeMinimum);
             gauge = ItemUi.Rect(healthRoot, "Gauge").gameObject.AddComponent<HealthGauge>();
+            gauge.AddBloodSwirl();
             gauge.raycastTarget = false;
             ItemUi.Stretch(gauge.rectTransform, Vector2.zero, Vector2.zero);
             healthValue = Number(healthRoot, "Value", font, 25, HealthInk);

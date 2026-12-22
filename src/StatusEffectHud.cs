@@ -217,7 +217,7 @@ internal sealed class StatusEffectHud : IDisposable
             bool side = sideWidth > 0;
             ItemUi.TopLeft(rect, x, y, side ? sideWidth : Plate, side ? Plate : Plate + TimerHeight);
             back.enabled = side;
-            shadow.enabled = !side;
+            shadow.enabled = !side && timer.enabled;
             if (side) ItemUi.Stretch(back.rectTransform, Vector2.zero, Vector2.zero);
             ItemUi.TopLeft(plate.rectTransform, 0, 0, Plate, Plate);
             ItemUi.TopLeft(track.rectTransform, 4, Plate - 4, Plate - 8, 2);
