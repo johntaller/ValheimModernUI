@@ -89,7 +89,7 @@ internal sealed class NotificationHud : IDisposable
         // Messages rise from the bottom; pickups hang below the action name under the
         // crosshair and stop above the highest message, so the two never cover each other.
         float messagesTop = Stack(messages, active, now, 0, bottom, 470, covered, hidden);
-        Stack(pickups, gained, now, 0, -118, 232, covered, hidden, -1, messagesTop - root.rect.height * 0.5f + 6);
+        Stack(pickups, gained, now, 0, -104, width, covered, hidden, -1, messagesTop - root.rect.height * 0.5f + 6);
         bool hideDiscoveries = covered || hidden || InventoryGui.IsVisible();
         bool showGlow = discoveries.Show(now, column, hideDiscoveries);
         glow.RefreshGlow(showGlow, hideDiscoveries, now);
@@ -109,7 +109,7 @@ internal sealed class NotificationHud : IDisposable
             {
                 if (hidden && !notice.Force) continue;
                 float height = views[shown++].Show(notice, now, x, y, width);
-                if (direction < 0 && y - height * 0.5f < limit)
+                if (direction < 0 && y - height < limit)
                 {
                     views[--shown].Show(null, now, 0, 0, width);
                     break;
@@ -353,11 +353,12 @@ internal sealed class NotificationHud : IDisposable
             icon.preserveAspect = true;
             title = ItemUi.Text(rect, "Title", font, pickup ? 14 : 16, ItemUi.Ink);
             title.fontStyle = FontStyles.Bold;
-            title.overflowMode = HudStyle.ClippedText(title);
+            title.overflowMode = pickup ? TextOverflowModes.Overflow : HudStyle.ClippedText(title);
             subtitle = ItemUi.Text(rect, "Subtitle", font, 14, ItemUi.Muted);
             subtitle.overflowMode = HudStyle.ClippedText(subtitle);
             if (pickup)
             {
+                title.textWrappingMode = TextWrappingModes.Normal;
                 plus = ItemUi.Text(rect, "Plus", font, 20, ItemUi.Accent);
                 plus.alignment = TextAlignmentOptions.Center;
                 plus.text = "+";
@@ -392,7 +393,8 @@ internal sealed class NotificationHud : IDisposable
                 subtitle.enabled = hasSubtitle;
                 int left = pickup ? (hasIcon ? 56 : 31) : hasIcon ? 45 : 14;
                 float textWidth = width - left - 14;
-                float main = Mathf.Min(42, Mathf.Ceil(title.GetPreferredValues(title.text, textWidth, Mathf.Infinity).y));
+                float main = Mathf.Ceil(title.GetPreferredValues(title.text, textWidth, Mathf.Infinity).y);
+                if (!pickup) main = Mathf.Min(42, main);
                 float secondary = hasSubtitle ? Mathf.Min(36, Mathf.Ceil(subtitle.GetPreferredValues(notice.Subtitle, textWidth, Mathf.Infinity).y)) : 0;
                 float measured = Mathf.Max(title.GetPreferredValues(title.text).x, subtitle.GetPreferredValues(notice.Subtitle).x);
                 float cardWidth = discovery ? width : Mathf.Clamp(Mathf.Ceil(measured + left + 14), Mathf.Min(142, width), width);
@@ -429,6 +431,8 @@ internal sealed class NotificationHud : IDisposable
             else group.alpha = Mathf.Clamp01((notice.Expires - now) / 0.55f);
             if (pickup)
             {
+                // Stack uses the top edge, while the shadow pivots at the centre.
+                y -= height * 0.5f;
                 float t = Mathf.Clamp01((now - notice.Created) / 0.38f);
                 float remaining = t - 1;
                 x += (notice.Type == Kind.Drop ? -55 : 55) * remaining * remaining * (2.3f * remaining + 1.3f);

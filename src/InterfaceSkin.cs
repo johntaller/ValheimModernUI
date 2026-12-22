@@ -168,7 +168,7 @@ internal sealed class InterfaceSkin : IDisposable
     {
         if (sprite.StartsWith("woodpanel", StringComparison.Ordinal))
             return sprite.EndsWith("_mask", StringComparison.Ordinal) ? "selected" : "panel";
-        if (sprite.StartsWith("bar_", StringComparison.Ordinal) && sprite != "bar_food_overlay") return "meter-fill";
+        if (MenuStyle.IsMeterSprite(sprite)) return "meter-fill";
         switch (sprite)
         {
             case "button": case "button_tab": case "button_small": case "key_base": return "button";
