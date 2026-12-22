@@ -226,15 +226,14 @@ internal sealed class MapHud : IDisposable
             announcedWorld = Game.instance;
             lastAnnouncement = NewDiscoveries.Announcements;
             wakePending = false;
-            wave.Restart();
+            if (count > 0) wave.Restart();
         }
-        bool playing = ready && wave.RefreshWave(menuIcon.rectTransform);
-        bool showNotice = ready && (playing || count > 0);
+        bool showNotice = ready && count > 0;
         if (notice.gameObject.activeSelf != showNotice) notice.gameObject.SetActive(showNotice);
         if (showNotice)
         {
-            noticeCount.enabled = count > 0;
-            if (count > 0) noticeCount.SetText("{0}", count);
+            wave.RefreshWave(menuIcon.rectTransform);
+            noticeCount.SetText("{0}", count);
             if (Time.unscaledTime >= nextKey)
             {
                 nextKey = Time.unscaledTime + 0.5f;

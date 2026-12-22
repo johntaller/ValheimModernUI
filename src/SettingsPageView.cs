@@ -13,10 +13,9 @@ internal sealed class SettingsPageView
 {
     private enum Kind { Toggle, Slider, Dropdown, Stepper, Key, Action, Block }
 
-    private const float RowHeight = 46;
-    private const float NoteRowHeight = 60;
+    private const float RowHeight = 36;
+    private const float NoteRowHeight = 50;
     private const float Inset = 14;
-    private const float ToggleWidth = 48;
     private const float SliderWidth = 190;
     private const float ValueWidth = 124;
     private const float FieldWidth = 240;
@@ -24,7 +23,6 @@ internal sealed class SettingsPageView
     private static readonly Color Hover = new(1, 1, 1, 0.05f);
     private static readonly Color Focus = new Color32(225, 187, 116, 30);
     private static readonly Color32 Trough = new(8, 13, 15, 235);
-    private static readonly Color32 SwitchOff = new(43, 58, 60, 255);
     private static readonly Color32 RuleColor = new(74, 90, 87, 90);
 
     // Native containers that start a new section of a tab.
@@ -53,8 +51,6 @@ internal sealed class SettingsPageView
         internal Image Background, Marker;
         internal Item Item;
         internal Toggle Toggle;
-        internal Image Track, Knob;
-        internal float Position = -1;
         internal bool Hovered;
         internal List<Graphic> Lines;
     }
@@ -227,7 +223,11 @@ internal sealed class SettingsPageView
                 Section = section
             };
             item.Label = found == Kind.Key ? FindSibling(node) : FindLabel(node, selectable as TMP_Dropdown);
-            if (found == Kind.Slider) item.Value = FindText(node, "Value");
+            if (found == Kind.Slider)
+            {
+                item.Value = FindText(node, "Value");
+                item.Note = FindText(node, "CloudStorageWarning");
+            }
             if (found is Kind.Stepper or Kind.Dropdown) item.Note = FindNote(node, item.Label);
             for (var parent = node.parent; parent && parent != page; parent = parent.parent)
                 item.Ancestry.Add(parent.gameObject);
@@ -312,10 +312,9 @@ internal sealed class SettingsPageView
     {
         var rect = ItemUi.Rect(content, "NewUI_Section");
         var layout = rect.gameObject.AddComponent<LayoutElement>();
-        layout.minHeight = layout.preferredHeight = rows.Count == 0 && keyGrids.Count == 0 ? 30 : 44;
-        var label = MenuStyle.Label(rect, "Title", HudStyle.BrandFont(sans), title.ToUpperInvariant(), 16, ItemUi.Accent,
+        layout.minHeight = layout.preferredHeight = rows.Count == 0 && keyGrids.Count == 0 ? 27 : 32;
+        var label = MenuStyle.Label(rect, "Title", HudStyle.BrandFont(sans), title, 18, ItemUi.Accent,
             TextAlignmentOptions.BottomLeft);
-        label.characterSpacing = 3;
         ItemUi.Stretch(label.rectTransform, new Vector2(Inset, 6), new Vector2(-Inset, 0));
         return rect;
     }
@@ -371,7 +370,7 @@ internal sealed class SettingsPageView
         Rule(row.Rect);
         float controlWidth = item.Kind switch
         {
-            Kind.Toggle => ToggleWidth,
+            Kind.Toggle => UIKitToggleButton.Width,
             Kind.Slider => SliderWidth + 12 + ValueWidth,
             _ => FieldWidth
         };
@@ -390,7 +389,7 @@ internal sealed class SettingsPageView
             Move(item.Label.rectTransform, labels);
             if (note) Band(item.Label.rectTransform, 0.42f, 1, 2);
             else ItemUi.Stretch(item.Label.rectTransform, Vector2.zero, Vector2.zero);
-            Restyle(item.Label, 16, ItemUi.Ink, TextAlignmentOptions.MidlineLeft, 12);
+            Restyle(item.Label, 15, ItemUi.Ink, TextAlignmentOptions.MidlineLeft, 12);
         }
         if (note)
         {
@@ -426,33 +425,9 @@ internal sealed class SettingsPageView
 
     private void Switch(Row row, RectTransform control)
     {
-        Pin(control, 1, ToggleWidth, 24);
+        Pin(control, 1, UIKitToggleButton.Width, UIKitToggleButton.Height);
         foreach (var graphic in control.GetComponentsInChildren<Graphic>(true)) style.Hide(graphic);
-        row.Track = ItemUi.Image(control, "NewUI_Switch", art["pill"]);
-        row.Track.raycastTarget = true;
-        ItemUi.Stretch(row.Track.rectTransform, Vector2.zero, Vector2.zero);
-        row.Knob = ItemUi.Image(row.Track.transform, "Knob", art["disc"]);
-        row.Knob.rectTransform.anchorMin = row.Knob.rectTransform.anchorMax = new Vector2(0, 0.5f);
-        row.Knob.rectTransform.sizeDelta = new Vector2(18, 18);
-        style.Claim(row.Track);
-        style.Claim(row.Knob);
-        var track = row.Track.gameObject;
-        style.Remember(() => { if (track) UnityEngine.Object.Destroy(track); });
-
-        var toggle = row.Toggle;
-        var target = toggle.targetGraphic;
-        var transition = toggle.transition;
-        var colors = toggle.colors;
-        style.Remember(() =>
-        {
-            if (!toggle) return;
-            toggle.targetGraphic = target;
-            toggle.transition = transition;
-            toggle.colors = colors;
-        });
-        toggle.targetGraphic = row.Track;
-        toggle.transition = Selectable.Transition.ColorTint;
-        toggle.colors = MenuStyle.Palette;
+        UIKitToggleButton.Attach(row.Toggle, art, style);
     }
 
     private void SliderControl(Item item, RectTransform area)
@@ -508,7 +483,7 @@ internal sealed class SettingsPageView
     private void DropdownControl(Item item)
     {
         var dropdown = (TMP_Dropdown)item.Selectable;
-        Pin(item.Control, 1, FieldWidth, 34);
+        Pin(item.Control, 1, FieldWidth, 30);
         if (dropdown.captionText)
         {
             Remember(dropdown.captionText.rectTransform);
@@ -568,7 +543,7 @@ internal sealed class SettingsPageView
 
     private void StepperControl(Item item)
     {
-        Pin(item.Control, 1, FieldWidth, 34);
+        Pin(item.Control, 1, FieldWidth, 30);
         foreach (Transform child in item.Control)
         {
             var rect = (RectTransform)child;
@@ -577,15 +552,13 @@ internal sealed class SettingsPageView
                 case "Left":
                 case "Right":
                     Remember(rect);
-                    Pin(rect, child.name == "Left" ? 0 : 1, 34, 34);
-                    foreach (var arrow in child.GetComponentsInChildren<TMP_Text>(true))
+                    bool right = child.name == "Right";
+                    Pin(rect, right ? 1 : 0, 30, 30);
+                    var button = child.GetComponent<Button>();
+                    if (button)
                     {
-                        Remember(arrow.rectTransform);
-                        ItemUi.Stretch(arrow.rectTransform, Vector2.zero, Vector2.zero);
-                        Restyle(arrow, 20, ItemUi.Ink, TextAlignmentOptions.Center, 20);
-                        // A glyph taller than its box would be hidden entirely by the ellipsis mode.
-                        arrow.overflowMode = TextOverflowModes.Overflow;
-                        arrow.textWrappingMode = TextWrappingModes.NoWrap;
+                        foreach (var arrow in child.GetComponentsInChildren<TMP_Text>(true)) style.Hide(arrow);
+                        MenuStyle.StyleButton(button, art, style, art.UiKit("icon-arrow"), mirror: right);
                     }
                     break;
                 case "Value":
@@ -637,7 +610,8 @@ internal sealed class SettingsPageView
             ItemUi.Stretch(binding, Vector2.zero, Vector2.zero);
         }
         else Move(item.Control, row.Rect);
-        Pin(item.Control, 1, KeyWidth, 30);
+        Pin(item.Control, 1, KeyWidth, 28);
+        MenuStyle.StyleButton((Button)item.Selectable, art, style);
         item.Control.anchoredPosition = new Vector2(-Inset, 0);
         foreach (var text in item.Control.GetComponentsInChildren<TMP_Text>(true))
             Restyle(text, 14, ItemUi.Ink, TextAlignmentOptions.Center, 10);
@@ -685,7 +659,7 @@ internal sealed class SettingsPageView
                 bar = ItemUi.Rect(content, "NewUI_Actions");
                 actionBars.Add(bar);
                 var layout = bar.gameObject.AddComponent<LayoutElement>();
-                layout.minHeight = layout.preferredHeight = 50;
+                layout.minHeight = layout.preferredHeight = 44;
                 var line = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
                 line.childControlWidth = line.childControlHeight = true;
                 line.childForceExpandWidth = line.childForceExpandHeight = false;
@@ -697,10 +671,11 @@ internal sealed class SettingsPageView
             var holder = ItemUi.Rect(bar, "Action");
             var size = holder.gameObject.AddComponent<LayoutElement>();
             size.preferredWidth = width;
-            size.preferredHeight = 38;
+            size.preferredHeight = 32;
             var row = new Row { Rect = holder, Item = item };
             rows.Add(row);
             Move(item.Control, holder);
+            MenuStyle.StyleButton((Button)item.Selectable, art, style);
             ItemUi.Stretch(item.Control, Vector2.zero, Vector2.zero);
             if (label)
             {
@@ -795,17 +770,6 @@ internal sealed class SettingsPageView
             bool whole = Inside(row.Rect);
             foreach (var line in row.Lines)
                 if (line && line.canvasRenderer.cull == whole) line.canvasRenderer.cull = !whole;
-        }
-
-        if (row.Toggle && row.Track)
-        {
-            float target = row.Toggle.isOn ? 1 : 0;
-            row.Position = row.Position < 0 ? target : Mathf.MoveTowards(row.Position, target, Time.unscaledDeltaTime * 8);
-            var knob = row.Knob.rectTransform;
-            knob.anchoredPosition = new Vector2(Mathf.Lerp(12, ToggleWidth - 12, row.Position), 0);
-            row.Track.color = Color.Lerp(SwitchOff, ItemUi.Accent, row.Position);
-            row.Knob.color = Color.Lerp(ItemUi.Muted, MenuStyle.Dark, row.Position);
-            if (!row.Toggle.IsInteractable()) row.Track.color *= new Color(1, 1, 1, 0.45f);
         }
     }
 

@@ -49,7 +49,8 @@ internal sealed class RecipePins
     internal static bool CanPin(Piece piece) => piece && piece.m_enabled && !piece.m_repairPiece && !piece.m_removePiece &&
         !piece.m_harvest && Array.Exists(piece.m_resources ?? Array.Empty<Piece.Requirement>(), IsBuildMaterial);
     internal static bool IsBuildMaterial(Piece.Requirement cost) => cost != null && cost.m_resItem && cost.m_amount > 0;
-    private static string BuildId(Piece piece) => BuildPrefix + Uri.EscapeDataString(Utils.GetPrefabName(piece.gameObject));
+    internal Piece BuildPiece(int index) => pieces[index];
+    internal static string BuildId(Piece piece) => BuildPrefix + Uri.EscapeDataString(Utils.GetPrefabName(piece.gameObject));
 
     internal Sprite Icon(int index) => pieces[index] ? pieces[index].m_icon : Result(index)?.GetIcon();
 
@@ -60,7 +61,7 @@ internal sealed class RecipePins
                 MenuStyle.Translate("Unavailable recipe", "Рецепт недоступен");
         string title = pieces[index] ? JournalUi.Local(pieces[index].m_name) :
             MenuStyle.Translate("Unavailable piece", "Постройка недоступна");
-        return $"{title} ×{buildCounts[ids[index]]}";
+        return IsPermanent(ids[index]) ? title : $"{title} ×{buildCounts[ids[index]]}";
     }
 
     internal ItemDrop.ItemData Result(int index) => recipes[index] ? recipes[index].m_item.m_itemData : null;
@@ -233,7 +234,7 @@ internal sealed class RecipePins
                 if (prefab) prefab.TryGetComponent(out piece);
             }
             pieces.Add(piece);
-            costs.Add(building ? BuildCost(piece, count) : BuildCost(recipe));
+            costs.Add(building ? BuildCost(piece, IsPermanent(id) ? 1 : count) : BuildCost(recipe));
         }
     }
 

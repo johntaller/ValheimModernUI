@@ -12,7 +12,7 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
     private static readonly Color RestingFace = new(0.78f, 0.82f, 0.82f);
     private Button control;
     private UIKitImage face, icon;
-    private bool longButton;
+    private bool longButton, fixedWidth;
     private float iconHeightRatio, iconOffsetX, hoverAmount;
     private bool hovered;
     private bool interactable = true;
@@ -28,14 +28,19 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
     internal static UIKitButton Long(Button button, Artwork art, TMP_Text label, Sprite sprite = null) =>
         Attach(button, art.UiKit("button-long"), true, 0.45f, sprite, label);
 
+    // Settings rows already allocate a fixed width and own the label layout.
+    internal static UIKitButton Long(Button button, Artwork art) =>
+        Attach(button, art.UiKit("button-long"), true, 0, null, fixedWidth: true);
+
     private static UIKitButton Attach(Button button, Sprite background, bool fit, float iconSize, Sprite sprite,
-        TMP_Text label = null, float iconOffsetX = 0)
+        TMP_Text label = null, float iconOffsetX = 0, bool fixedWidth = false)
     {
         var node = ItemUi.Rect(button.transform, "UIKitButton");
         node.gameObject.SetActive(false);
         var skin = node.gameObject.AddComponent<UIKitButton>();
         skin.control = button;
         skin.longButton = fit;
+        skin.fixedWidth = fixedWidth;
         skin.iconHeightRatio = iconSize;
         skin.iconOffsetX = iconOffsetX;
         skin.label = label;
@@ -45,7 +50,8 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
         skin.face.raycastTarget = true;
         skin.face.color = RestingFace;
 
-        if (fit)
+        if (fixedWidth) node.SetAsFirstSibling();
+        if (fit && !fixedWidth)
         {
             node.anchorMin = new Vector2(0.5f, 0);
             node.anchorMax = new Vector2(0.5f, 1);
@@ -66,7 +72,7 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
         skin.icon = slot.gameObject.AddComponent<UIKitImage>();
         skin.icon.preserveAspect = true;
         skin.icon.raycastTarget = false;
-        if (fit) slot.gameObject.AddComponent<LayoutElement>();
+        if (fit && !fixedWidth) slot.gameObject.AddComponent<LayoutElement>();
         if (label)
         {
             label.rectTransform.SetParent(node, false);
@@ -79,7 +85,7 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
         // Change the transition before assigning the face so a disabled stock SpriteSwap cannot overwrite it.
         button.transition = Selectable.Transition.ColorTint;
         button.targetGraphic = skin.face;
-        button.navigation = new Navigation { mode = Navigation.Mode.Automatic };
+        if (!fixedWidth) button.navigation = new Navigation { mode = Navigation.Mode.Automatic };
         button.colors = new ColorBlock
         {
             normalColor = Color.white,
@@ -116,6 +122,7 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
             // The sprite's full height is one tile, so the two sloped ends keep their proportions.
             float tileScale = face.sprite.rect.height / (rect.height * face.pixelsPerUnit);
             if (!Mathf.Approximately(face.pixelsPerUnitMultiplier, tileScale)) face.pixelsPerUnitMultiplier = tileScale;
+            if (fixedWidth) return;
             var group = GetComponent<HorizontalLayoutGroup>();
             int padding = Mathf.CeilToInt(face.sprite.border.x / face.sprite.rect.height * rect.height) + 7;
             if (group.padding.left != padding || group.padding.right != padding)

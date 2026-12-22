@@ -23,14 +23,13 @@ internal sealed class SettingsMenu : IDisposable
     private readonly RectTransform frame, headingBar, modernPage;
     private readonly SettingsPageView[] pages;
     private readonly string[] names;
-    private readonly Image[] markers;
     private readonly TextMeshProUGUI heading;
     private int selected = -1, railSelected = -1;
     private float nextScan;
     private readonly System.Collections.Generic.HashSet<Button> placedBacks = new();
 
     internal Settings Owner { get; }
-    private readonly TMP_FontAsset brand, brandLight;
+    private readonly TMP_FontAsset brand;
 
     internal SettingsMenu(Settings settings, Artwork art)
     {
@@ -45,41 +44,39 @@ internal sealed class SettingsMenu : IDisposable
         var sans = FindSans(settings.transform) ?? baseFont;
         // Titles, tabs and buttons use the game's carved face; the controls keep the plain one.
         brand = HudStyle.BrandFont(baseFont);
-        brandLight = HudStyle.BrandLight(baseFont);
 
         frame = ItemUi.Image(parent, "NewUI_Settings", art["panel"]).rectTransform;
-        ItemUi.Stretch(frame, new Vector2(3, 6), new Vector2(-3, -6));
+        ItemUi.Stretch(frame, new Vector2(40, 32), new Vector2(-40, -32));
         frame.GetComponent<Image>().raycastTarget = true;
         frame.SetAsLastSibling();
         HideNativeChrome(parent, frame);
 
         var title = MenuStyle.Label(frame, "SettingsTitle", brand, Localization.instance.Localize("$menu_settings"),
-            29, ItemUi.Accent);
+            25, ItemUi.Accent);
         title.fontStyle = FontStyles.Normal;
-        CraftingMenu.Put(title.rectTransform, 23, 15, 23, 42);
+        CraftingMenu.Put(title.rectTransform, 18, 8, 18, 34);
 
-        var rail = ItemUi.Image(frame, "CategoryRail", art["slot"]).rectTransform;
+        var rail = ItemUi.Rect(frame, "CategoryRail");
         rail.anchorMin = Vector2.zero;
         rail.anchorMax = Vector2.up;
-        rail.offsetMin = new Vector2(19, 76);
-        rail.offsetMax = new Vector2(217, -75);
+        rail.offsetMin = new Vector2(14, 54);
+        rail.offsetMax = new Vector2(194, -50);
         var bodyPanel = ItemUi.Image(frame, "SettingsBody", art["slot"]).rectTransform;
-        ItemUi.Stretch(bodyPanel, new Vector2(231, 76), new Vector2(-19, -75));
+        ItemUi.Stretch(bodyPanel, new Vector2(206, 54), new Vector2(-14, -50));
 
         headingBar = ItemUi.Rect(bodyPanel, "Heading");
-        CraftingMenu.Put(headingBar, 19, 8, 16, 38);
+        CraftingMenu.Put(headingBar, 14, 4, 12, 32);
         heading = MenuStyle.Label(headingBar, "CurrentCategory", brand, "", 21, ItemUi.Accent);
         heading.fontStyle = FontStyles.Normal;
         ItemUi.Stretch(heading.rectTransform, Vector2.zero, new Vector2(-130, 0));
         var separator = ItemUi.Image(bodyPanel, "Divider");
         separator.color = MenuStyle.Edge;
-        CraftingMenu.Put(separator.rectTransform, 19, 48, 19, 1);
+        CraftingMenu.Put(separator.rectTransform, 14, 38, 14, 1);
         var body = ItemUi.Rect(bodyPanel, "SettingsControls");
-        ItemUi.Stretch(body, new Vector2(8, 10), new Vector2(-8, -54));
+        ItemUi.Stretch(body, new Vector2(4, 6), new Vector2(-4, -42));
 
         pages = new SettingsPageView[handler.m_tabs.Count];
         names = new string[pages.Length];
-        markers = new Image[pages.Length];
         int visibleTab = 0;
         for (int i = 0; i < pages.Length; i++)
         {
@@ -99,34 +96,20 @@ internal sealed class SettingsMenu : IDisposable
             names[i] = label ? label.text : "";
             style.Remember(new MenuRect(rect).Restore);
             Move(rect, rail);
-            CraftingMenu.Put(rect, 9, 10 + visibleTab++ * 47, 9, 41);
-            if (button.targetGraphic is Image image)
-            {
-                style.Control(button);
-                button.transition = Selectable.Transition.ColorTint;
-                var colors = MenuStyle.Palette;
-                colors.disabledColor = Color.white;
-                button.colors = colors;
-                image.sprite = art["button"];
-            }
+            CraftingMenu.Put(rect, 0, visibleTab++ * 39, 0, 34);
+            MenuStyle.StyleButton(button, art, style);
+            var colors = button.colors;
+            colors.disabledColor = Color.white;
+            button.colors = colors;
             var selectedObj = button.transform.Find("Selected");
             if (selectedObj) style.Hide(selectedObj.gameObject);
             if (label)
             {
-                style.Font(label, brandLight);
+                style.Font(label, brand);
+                FitTab(label);
                 style.Text(label, ItemUi.Muted, 16);
-                Align(label, TextAlignmentOptions.MidlineLeft, new Vector4(18, 0, 6, 0));
+                Align(label, TextAlignmentOptions.Center, new Vector4(14, 0, 14, 0));
             }
-            markers[i] = ItemUi.Image(rect, "NewUI_Marker", art["pill"]);
-            markers[i].color = ItemUi.Accent;
-            markers[i].rectTransform.anchorMin = new Vector2(0, 0.5f);
-            markers[i].rectTransform.anchorMax = new Vector2(0, 0.5f);
-            markers[i].rectTransform.pivot = new Vector2(0, 0.5f);
-            markers[i].rectTransform.sizeDelta = new Vector2(4, 22);
-            markers[i].rectTransform.anchoredPosition = new Vector2(7, 0);
-            style.Claim(markers[i]);
-            var marker = markers[i].gameObject;
-            style.Remember(() => { if (marker) UnityEngine.Object.Destroy(marker); });
         }
 
         FooterButton(NativeBack(settings), 160, primary: false);
@@ -139,6 +122,32 @@ internal sealed class SettingsMenu : IDisposable
         foreach (var text in root.GetComponentsInChildren<TMP_Text>(true))
             if (text.font && text.font.name.IndexOf("Sans", StringComparison.OrdinalIgnoreCase) >= 0) return text.font;
         return null;
+    }
+
+    private void FitTab(TMP_Text label)
+    {
+        var auto = label.enableAutoSizing;
+        var min = label.fontSizeMin;
+        var max = label.fontSizeMax;
+        var material = label.fontSharedMaterial;
+        var original = label.fontStyle;
+        var wrapping = label.textWrappingMode;
+        style.Remember(() =>
+        {
+            if (!label) return;
+            label.enableAutoSizing = auto;
+            label.fontSizeMin = min;
+            label.fontSizeMax = max;
+            label.fontSharedMaterial = material;
+            label.fontStyle = original;
+            label.textWrappingMode = wrapping;
+        });
+        label.fontSharedMaterial = brand.material;
+        label.fontStyle = FontStyles.Normal;
+        label.textWrappingMode = TextWrappingModes.NoWrap;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 12;
+        label.fontSizeMax = 16;
     }
 
     private void Align(TMP_Text label, TextAlignmentOptions alignment, Vector4 margin)
@@ -182,10 +191,9 @@ internal sealed class SettingsMenu : IDisposable
         style.Remember(new MenuRect(rect).Restore);
         Move(rect, frame);
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1, 0);
-        rect.sizeDelta = new Vector2(128, 43);
-        rect.anchoredPosition = new Vector2(-right, 17);
-        style.Control(button);
-        if (primary && button.targetGraphic is Image image) image.sprite = art["selected"];
+        rect.sizeDelta = new Vector2(128, 34);
+        rect.anchoredPosition = new Vector2(-right, 10);
+        MenuStyle.StyleButton(button, art, style);
         var caption = button.GetComponentInChildren<TMP_Text>(true);
         style.Font(caption, brand);
         style.Text(caption, primary ? ItemUi.Accent : ItemUi.Ink, 17);
@@ -214,10 +222,8 @@ internal sealed class SettingsMenu : IDisposable
             {
                 var button = handler.m_tabs[i].m_button;
                 bool current = i == railSelected;
-                if (button && button.targetGraphic is Image graphic) graphic.sprite = art[current ? "selected" : "button"];
                 var label = button ? button.GetComponentInChildren<TMP_Text>(true) : null;
-                if (label) label.color = current ? ItemUi.Ink : ItemUi.Muted;
-                if (markers[i]) markers[i].enabled = current;
+                if (label) label.color = current ? ItemUi.Accent : ItemUi.Muted;
             }
             nextScan = 0;
         }
@@ -272,7 +278,7 @@ internal sealed class SettingsMenu : IDisposable
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1, 0.5f);
         rect.sizeDelta = new Vector2(120, 34);
         rect.anchoredPosition = Vector2.zero;
-        style.Control(back);
+        MenuStyle.StyleButton(back, art, style);
         var caption = back.GetComponentInChildren<TMP_Text>(true);
         style.Font(caption, brand);
         style.Text(caption, ItemUi.Ink, 15);

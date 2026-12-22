@@ -23,7 +23,7 @@ internal sealed class Artwork : IDisposable
                 "main-menu-banner" })
                 Load(name, Path.Combine(directory, name + ".png"), log);
 
-            foreach (string name in new[] { "button-long", "button-simple", "icon-arrow", "icon-backpack", "icon-bin",
+            foreach (string name in new[] { "toogle-button-off", "toogle-button-on", "button-long", "button-simple", "icon-arrow", "icon-backpack", "icon-bin",
                 "icon-info", "icon-play",
                 "icon-craft", "icon-character", "icon-skills", "icon-lore", "icon-trophies", "icon-achievements", "icon-players", "icon-journal", "icon-stats", "icon-menu", "icon-infinity",
                 "ornament-line", "ornament-quadedges" })
@@ -67,7 +67,10 @@ internal sealed class Artwork : IDisposable
                 throw new InvalidDataException("Image too small for its slice borders");
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.filterMode = svgArtwork ? FilterMode.Trilinear : FilterMode.Bilinear;
-            var rect = new Rect(0, 0, texture.width, texture.height);
+            // The supplied toggle art has 74 transparent pixels on its right edge.
+            int width = name.StartsWith("uikit.toogle-button-", StringComparison.Ordinal) &&
+                texture.width == 433 && texture.height == 192 ? 359 : texture.width;
+            var rect = new Rect(0, 0, width, texture.height);
             var sprite = Sprite.Create(texture, rect, Vector2.one * 0.5f, 100, 0, SpriteMeshType.FullRect, border);
             sprite.name = "ValheimNewUI/" + name;
             return sprite;

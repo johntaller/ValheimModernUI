@@ -39,6 +39,17 @@ internal sealed class HealthGauge : MaskableGraphic
         swirl.raycastTarget = false;
     }
 
+    private bool friendly;
+
+    internal void SetFriendly(bool value)
+    {
+        if (friendly == value) return;
+        friendly = value;
+        fillCenter = value ? new Color32(96, 213, 122, 255) : new Color32(210, 36, 45, 255);
+        fillEdge = value ? new Color32(35, 136, 75, 255) : new Color32(146, 19, 27, 255);
+        SetVerticesDirty();
+    }
+
     internal void SetTint(Color health)
     {
         // The reference palette is a saturated red; a theme color shifts its hue.
@@ -111,12 +122,14 @@ internal sealed class HealthGauge : MaskableGraphic
         Body(polygon, cx, top + Outline + 1, bottom - Outline - 1, half + Outline + 1);
         Fan(mesh, polygon, _ => Shade);
         Body(polygon, cx, top + Outline, bottom - Outline, half + Outline);
-        var border = Color.Lerp(Border, Halo, Mathf.Max(flash * 0.6f, alarm));
+        var border = Color.Lerp(friendly ? new Color32(24, 89, 49, 255) : Border, Halo, Mathf.Max(flash * 0.6f, alarm));
         Fan(mesh, polygon, _ => border);
 
         float height = top - bottom;
         Body(polygon, cx, top, bottom, half);
-        Fan(mesh, polygon, p => Color.Lerp(TrackBottom, TrackTop, (p.y - bottom) / height));
+        Color bottomColor = friendly ? new Color32(14, 53, 32, 250) : TrackBottom;
+        Color topColor = friendly ? new Color32(8, 36, 23, 250) : TrackTop;
+        Fan(mesh, polygon, p => Color.Lerp(bottomColor, topColor, (p.y - bottom) / height));
 
         float fillTop = bottom + height * Mathf.Clamp01(fill);
         float trailTop = bottom + height * Mathf.Clamp01(trail);
@@ -139,7 +152,7 @@ internal sealed class HealthGauge : MaskableGraphic
             }
             Strips(mesh, cx, half, x => Clip(polygon, cx, x, fillTop - seam, false, 0), Tint);
             // A light seam along the fill's leading edge.
-            var lit = new Color32(255, 128, 118, 255);
+            var lit = friendly ? new Color32(193, 255, 202, 255) : new Color32(255, 128, 118, 255);
             Strips(mesh, cx, half, x => Clip(polygon, cx, x, fillTop, true, fillTop - seam), p =>
                 Color.Lerp(Tint(p), lit, 0.6f * Mathf.Clamp01(1 - (fillTop - Mathf.Abs(p.x - cx) - p.y) / seam)));
             if (recovery >= 0)

@@ -152,6 +152,10 @@ internal sealed class LorePage
         entries.Clear();
         if (section == Section.Texts) PopulateTexts();
         else PopulateDiscoveries();
+        var ranks = LoreDiscoveries.Ranks(player);
+        foreach (var entry in entries) ranks.TryGetValue(entry.Id, out entry.Order);
+        entries.Sort((a, b) => a.Order != b.Order ? b.Order.CompareTo(a.Order) :
+            StringComparer.CurrentCultureIgnoreCase.Compare(a.Title, b.Title));
         for (int i = 0; i < sections.Length; i++)
             ((Image)sections[i].targetGraphic).sprite = art[i == (int)section ? "selected" : "button"];
         UpdateCounts();
@@ -185,7 +189,6 @@ internal sealed class LorePage
         foreach (var pair in player.GetKnownTexts())
             entries.Add(new Entry("text:" + pair.Key, JournalUi.Local(pair.Key.Replace("\u0016", "")),
                 JournalUi.Local(pair.Value.Replace("\u0016", "")), null, true));
-        entries.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Title, b.Title));
     }
 
     private void UpdateCounts()
@@ -222,7 +225,6 @@ internal sealed class LorePage
     {
         var db = ObjectDB.instance;
         if (!db) return;
-        var ranks = LoreDiscoveries.Ranks(player);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var prefab in db.m_items)
         {
@@ -258,14 +260,9 @@ internal sealed class LorePage
                 !seen.Add(shared.m_name)) continue;
             Add("item:" + shared.m_name, shared.m_name, JournalUi.Local(shared.m_description), item.GetIcon());
         }
-        entries.Sort((a, b) => a.Order != b.Order ? b.Order.CompareTo(a.Order) :
-            StringComparer.CurrentCultureIgnoreCase.Compare(a.Title, b.Title));
 
-        void Add(string id, string name, string description, Sprite icon)
-        {
-            ranks.TryGetValue(id, out int rank);
-            entries.Add(new Entry(id, JournalUi.Local(name), description, icon, richText: true) { Order = NewDiscoveries.Has(id) ? rank + 1000 : rank });
-        }
+        void Add(string id, string name, string description, Sprite icon) =>
+            entries.Add(new Entry(id, JournalUi.Local(name), description, icon, richText: true));
     }
 
     private void SelectEntry(int row)
@@ -320,14 +317,19 @@ internal sealed class LorePage
 internal static class LoreDiscoveries
 {
     private const string SaveKey = "valheimnewui_lore_discoveries";
-    private const int HistoryLimit = 200;
+    // Preserve the old 200-entry history on first use. Keep the full sequence
+    // in character data so earlier discoveries never fall out of the ordering.
+    private static string History(Player player)
+    {
+        if (player.m_customData.TryGetValue(SaveKey, out var saved)) return saved;
+        return player.TryGetUniqueKeyValue(SaveKey, out saved) ? saved : "";
+    }
 
     internal static Dictionary<string, int> Ranks(Player player)
     {
         var result = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (!player.TryGetUniqueKeyValue(SaveKey, out var saved)) return result;
         int rank = 0;
-        foreach (string key in saved.Split('|'))
+        foreach (string key in History(player).Split('|'))
             if (key.Length > 0) result[Uri.UnescapeDataString(key)] = ++rank;
         return result;
     }
@@ -336,12 +338,9 @@ internal static class LoreDiscoveries
     {
         if (player != Player.m_localPlayer) return;
         string encoded = Uri.EscapeDataString(key);
-        player.TryGetUniqueKeyValue(SaveKey, out var saved);
-        var values = string.IsNullOrEmpty(saved) ? Array.Empty<string>() : saved.Split('|');
-        if (Array.IndexOf(values, encoded) >= 0) return;
-        int offset = Mathf.Max(0, values.Length - HistoryLimit + 1);
-        string previous = string.Join("|", values, offset, values.Length - offset);
-        player.AddUniqueKeyValue(SaveKey, previous.Length == 0 ? encoded : previous + "|" + encoded);
+        string saved = History(player);
+        if (Array.IndexOf(saved.Split('|'), encoded) >= 0) return;
+        player.m_customData[SaveKey] = saved.Length == 0 ? encoded : saved + "|" + encoded;
     }
 
     [HarmonyPatch(typeof(Player), nameof(Player.AddKnownText))]
@@ -352,7 +351,10 @@ internal static class LoreDiscoveries
 
         private static void Postfix(Player __instance, string __0, Dictionary<string, string> ___m_knownTexts, int __state)
         {
-            if (___m_knownTexts.Count > __state) NewDiscoveries.Record(__instance, "text:" + __0);
+            if (___m_knownTexts.Count <= __state) return;
+            string key = "text:" + __0;
+            Record(__instance, key);
+            NewDiscoveries.Record(__instance, key);
         }
     }
 

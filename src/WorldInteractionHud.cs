@@ -75,13 +75,15 @@ internal sealed class WorldInteractionHud : IDisposable
             cameraOwner = GameCamera.instance;
             camera = cameraOwner ? cameraOwner.GetComponent<Camera>() : null;
         }
-        visible &= camera && hud.m_crosshair && hud.m_crosshair.gameObject.activeInHierarchy;
+        bool resting = player && (player.InBed() || player.IsSleeping());
+        visible &= !resting && camera && hud.m_crosshair && hud.m_crosshair.gameObject.activeInHierarchy;
         if (root.gameObject.activeSelf != visible) root.gameObject.SetActive(visible);
         if (!visible)
         {
             card.Hide();
             tooltip.Clear();
-            SetNativeHidden(InventoryGui.IsVisible() || StoreGui.IsVisible());
+            SetNativeHidden(resting || InventoryGui.IsVisible() || StoreGui.IsVisible());
+            dials.Hide();
             targets.Clear();
             nextScan = 0;
             return;
@@ -274,6 +276,7 @@ internal sealed class WorldInteractionHud : IDisposable
         vanillaHover?.Restore();
         nativeBuild?.Restore();
         nativeDurability?.Restore();
+        dials.Dispose();
         tooltip.Dispose();
         ItemUi.Destroy(root);
     }

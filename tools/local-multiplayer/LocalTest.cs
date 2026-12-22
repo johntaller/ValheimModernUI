@@ -124,6 +124,7 @@ public sealed class LocalTest : BaseUnityPlugin
                 if (Time.unscaledTime - bothSince < 15) return;
                 var peer = players.Find(p => p.m_name == (host ? ClientName : HostName));
                 var plugin = CheckHud();
+                CheckPlayerHealth(peer.m_name);
                 var cards = AccessTools.Field(plugin.GetType(), "playerCards").GetValue(plugin);
                 var card = AccessTools.Method(cards.GetType(), "Get").Invoke(cards, new object[] { peer.m_characterID });
                 if (card == null) throw new InvalidOperationException("No remote Modern UI player card");
@@ -203,6 +204,24 @@ public sealed class LocalTest : BaseUnityPlugin
         if (!plugin || AccessTools.Field(plugin.GetType(), "skin").GetValue(plugin) == null ||
             !GameObject.Find("NewUI_WorldHud")) throw new InvalidOperationException("Modern UI HUD missing");
         return plugin;
+    }
+
+    private void CheckPlayerHealth(string peerName)
+    {
+        var remote = Player.GetAllPlayers().Find(p => p && p != Player.m_localPlayer && p.GetPlayerName() == peerName);
+        if (!remote || !EnemyHud.instance) throw new InvalidOperationException("Remote character missing");
+        // Even when the peer is behind the camera, exercise the native player prefab.
+        AccessTools.Method(typeof(EnemyHud), "ShowHud").Invoke(EnemyHud.instance, new object[] { remote, false });
+        var huds = (System.Collections.IDictionary)AccessTools.Field(typeof(EnemyHud), "m_huds").GetValue(EnemyHud.instance);
+        var data = huds[remote];
+        var gui = (GameObject)AccessTools.Field(data.GetType(), "m_gui").GetValue(data);
+        var bar = gui.transform.Find("Health/MobHealth");
+        var gauge = bar ? bar.GetComponent("HealthGauge") : null;
+        if (!gauge) throw new InvalidOperationException("Missing Modern UI health gauge for " + peerName);
+        bool friendly = (bool)AccessTools.Field(gauge.GetType(), "friendly").GetValue(gauge);
+        if (friendly == BaseAI.IsEnemy(Player.m_localPlayer, remote))
+            throw new InvalidOperationException("Wrong health gauge palette for " + peerName);
+        Logger.LogInfo($"QA verified player gauge for {peerName}, friendly={friendly}");
     }
 
     private void CheckInventory()

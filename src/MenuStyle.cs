@@ -207,6 +207,31 @@ internal sealed class MenuStyle : IDisposable
     internal static string Translate(string english, string russian) =>
         Localization.instance?.GetSelectedLanguage() == "Russian" ? russian : english;
 
+    internal static void StyleButton(Button button, Artwork art, MenuStyle style = null, Sprite icon = null, bool mirror = false)
+    {
+        if (!button) return;
+        var target = button.targetGraphic;
+        var colors = button.colors;
+        var transition = button.transition;
+        if (style != null) style.Hide(target);
+        else if (target) target.enabled = false;
+        var navigation = button.navigation;
+        var skin = icon ? UIKitButton.Simple(button, art, icon, 0.46f) : UIKitButton.Long(button, art);
+        if (mirror) skin.SetIcon(icon, true);
+        button.navigation = navigation;
+        style?.Claim(button.targetGraphic);
+        style?.Remember(() =>
+        {
+            if (button)
+            {
+                button.targetGraphic = target;
+                button.colors = colors;
+                button.transition = transition;
+            }
+            if (skin) ItemUi.Destroy(skin);
+        });
+    }
+
     internal static Button Button(Transform parent, Artwork art, TMP_FontAsset font, string title, Action action,
         out TextMeshProUGUI label, float size = 15)
     {
