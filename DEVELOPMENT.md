@@ -32,3 +32,9 @@ The build embeds all `shaders/*.bundle` files. Windows uses `location-negative.s
 ## In-game smoke tests
 
 Read [.agents/skills/valheim-local-multiplayer/SKILL.md](.agents/skills/valheim-local-multiplayer/SKILL.md) before running the test. With Steam running, use `python tools/local-multiplayer/run.py` on Windows or `python3 tools/local-multiplayer/run.py` on macOS. Use the same command with `--solo` to check the HUD and open and close the inventory on the host without opening a listener. The two-client run also checks that each HUD receives a remote player card and reports portrait availability. The first run needs space for two game copies. Further runs reuse them and refresh the mod and harness DLLs. Only DEVBLACKT and DEVBLACKT2 in the isolated local DEVWORLD are allowed. Never copy or change other saves.
+
+### Portal checks
+
+Both options under **Modern UI → Gameplay** default to on. `PortalTransition` replaces the distant teleport screen with a uGUI tunnel. `FastPortals` changes the timing of linked portals in single player. Short dungeon transitions keep their normal fade. The tunnel uses the embedded `portal-stream` and `portal-horizon` textures and the game's uGUI material.
+
+For manual verification in the isolated world, compare the same linked portals with both options off and on. Measure from an accepted teleport until `Player.IsTeleporting()` clears. Check whether the destination zone was already loaded before each run. Keep screenshots out of timed runs. Confirm the game still checks `ZNetScene.IsAreaReady` and `ZoneSystem.FindFloor` before an early arrival. In multiplayer, expect the original timing and a tunnel only on the travelling player's screen.
