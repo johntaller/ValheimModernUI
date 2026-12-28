@@ -20,7 +20,7 @@ internal sealed class Artwork : IDisposable
                 "reticle", "player-marker", "meter-fill", "quality-star", "pickup-ring", "disc",
                 "radial-shadow", "map-ornament", "shelter", "campfire", "weight", "player-portrait", "pill",
                 "map-ring", "wind", "glow", "food-empty", "locate-player", "pin-player", "pvp-swords", "build-hammer",
-                "main-menu-banner", "portal-stream", "portal-horizon", "portal-stone", "portal-runes" })
+                "main-menu-banner", "portal-stream", "portal-runes" })
                 Load(name, Path.Combine(directory, name + ".png"), log);
 
             foreach (string name in new[] { "toogle-button-off", "toogle-button-on", "button-long", "button-simple", "icon-arrow", "icon-backpack", "icon-bin",

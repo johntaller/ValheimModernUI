@@ -12,7 +12,8 @@ namespace ValheimNewUI;
 [HarmonyPatch]
 internal sealed class PortalTransition
 {
-    private const float PullDuration = 0.78f;
+    private const float PullDuration = 1.04f;
+    private const float StreamDelay = 0.78f;
     private const float RevealDuration = 0.4f;
     private static ConfigEntry<bool> tunnelEnabled, fastPortals;
     private static Artwork artwork;
@@ -96,31 +97,31 @@ internal sealed class PortalTransition
                 yield break;
             }
 
-            var focus = Entrance();
+            var focus = Entrance(out float entranceRadius);
             overlay = new GameObject("NewUI_Portal", typeof(RectTransform), typeof(Canvas));
             var canvas = overlay.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 1000;
             var tunnel = Layer<PortalTunnel>("Tunnel");
             tunnel.texture = artwork["portal-stream"].texture;
-            bool stone = source && Utils.GetPrefabName(source.gameObject) == "portal_stone";
-            var horizon = ItemUi.Image(overlay.transform, "Horizon", artwork[stone ? "portal-stone" : "portal-horizon"]);
             var runes = Layer<PortalRunes>("Runes");
             runes.texture = artwork["portal-runes"].texture;
             var pull = Layer<PortalPull>("Entrance");
+            var glow = Layer<PortalGlow>("Horizon");
             Capture(pull);
             float start = Time.unscaledTime;
             float? arrivedAt = null;
             while (Active)
             {
                 float age = Time.unscaledTime - start;
-                float enter = Mathf.SmoothStep(0f, 1f, age / PullDuration);
+                float enter = Mathf.Clamp01(age / PullDuration);
                 if (!player.ShowTeleportAnimation()) arrivedAt ??= Time.unscaledTime;
                 float exit = arrivedAt.HasValue ? Mathf.SmoothStep(0f, 1f, (Time.unscaledTime - arrivedAt.Value) / RevealDuration) : 0f;
                 if (exit >= 1f) break;
+                var center = tunnel.Animate(age, focus, entranceRadius, enter, exit);
                 if (pull.enabled)
                 {
-                    if (enter < 1f) pull.Animate(focus, enter);
+                    if (enter < 1f) pull.Animate(focus, center, tunnel.RingRadius, enter);
                     else
                     {
                         pull.enabled = false;
@@ -128,11 +129,9 @@ internal sealed class PortalTransition
                         ReleaseScreen();
                     }
                 }
-                var center = tunnel.Animate(age, focus, enter, exit);
-                horizon.rectTransform.anchoredPosition = center;
-                horizon.rectTransform.sizeDelta = Vector2.one * tunnel.GateSize;
-                horizon.canvasRenderer.SetAlpha(1f - Mathf.SmoothStep(0f, 1f, (exit - 0.22f) / 0.74f));
+                glow.Animate(age, center, tunnel.RingRadius, enter, exit);
                 runes.Animate(age, center, exit);
+                runes.canvasRenderer.SetAlpha(Mathf.SmoothStep(0f, 1f, (enter - 0.45f) / 0.5f));
                 yield return null;
             }
         }
@@ -151,12 +150,25 @@ internal sealed class PortalTransition
         return layer;
     }
 
-    private Vector2 Entrance()
+    private Vector2 Entrance(out float radius)
     {
+        radius = 0.175f;
         if (source && source.m_model && GameCamera.instance && GameCamera.instance.TryGetComponent<Camera>(out var camera))
         {
-            var point = camera.WorldToViewportPoint(source.m_model.bounds.center);
-            if (point.z > 0 && point.x > 0 && point.x < 1 && point.y > 0 && point.y < 1) return point;
+            // The stone frame extends well above its opening. Follow the glow
+            // emitter on both portals, falling back to the model on custom ones.
+            var glow = source.m_target_found ? source.m_target_found.transform.Find("Particle System") : null;
+            var point = camera.WorldToViewportPoint(glow ? glow.position : source.m_model.bounds.center);
+            if (point.z > 0 && point.x > 0 && point.x < 1 && point.y > 0 && point.y < 1)
+            {
+                if (glow)
+                {
+                    float height = Vector3.Distance(glow.position, source.transform.position);
+                    var top = camera.WorldToViewportPoint(glow.position + camera.transform.up * height);
+                    radius = Mathf.Clamp((top.y - point.y) * 0.8f, 0.055f, 0.38f);
+                }
+                return point;
+            }
         }
         return new Vector2(0.5f, 0.5f);
     }
@@ -167,6 +179,7 @@ internal sealed class PortalTransition
         try
         {
             screen = RenderTexture.GetTemporary(Screen.width, Screen.height, 0, RenderTextureFormat.ARGB32);
+            screen.wrapMode = TextureWrapMode.Clamp;
             ScreenCapture.CaptureScreenshotIntoRenderTexture(screen);
             pull.texture = screen;
         }
@@ -256,7 +269,7 @@ internal sealed class PortalTransition
     private static float Delay(float seconds, Player player)
     {
         if (current == null || !current.fast || current.player != player) return seconds;
-        if (seconds == 2f) return current.showTunnel ? PullDuration : 1f;
+        if (seconds == 2f) return current.showTunnel ? StreamDelay : 1f;
         return ZoneSystem.instance && ZoneSystem.instance.IsActiveAreaLoaded() ? 2.5f : seconds;
     }
 }

@@ -37,9 +37,9 @@ Read [.agents/skills/valheim-local-multiplayer/SKILL.md](.agents/skills/valheim-
 
 Both options under **Modern UI → Gameplay** default to on. `PortalTransition` replaces the distant teleport screen with a uGUI tunnel. `FastPortals` changes the timing of linked portals in single player. Short dungeon transitions keep their normal fade.
 
-The tunnel uses point-filtered textures and the game's uGUI material. The entry portal determines the frame for the whole trip. Check for curved branches on `portal_wood` and inscribed blocks on `portal_stone`, including trips between the two types. The `portal-runes` atlas contains 16 runes, a square ember and a trail in one row. The opening in both frame sprites spans about a third of their width so the destination appears inside the rim on arrival.
+The tunnel uses point-filtered textures and the game's uGUI material. The `portal-runes` atlas contains 16 runes, a square ember and a trail in one row. Both `portal_wood` and `portal_stone` use the same animated ring of light in the tunnel. Check that the physical frame disappears with the entrance view and that the destination opens inside the glow, including trips between the two portal types.
 
-Test a restricted item in both directions. If the game refuses a trip, the ordinary HUD and item restriction message should remain visible. For a permitted trip, check the pull toward the entrance, outward rune motion and HUD restoration at the destination.
+Test a restricted item in both directions. If the game refuses a trip, the ordinary HUD and item restriction message should remain visible. For a permitted trip, check the pull at different camera distances. The scene and HUD should spiral into the portal's active glow from all sides. The opening should move smoothly to the screen centre as the runes fly outward. Verify HUD restoration at the destination.
 
 For manual verification in the isolated world, compare the same linked portals with both options off and on. Measure from an accepted teleport until `Player.IsTeleporting()` clears. Check whether the destination zone was already loaded before each run. Keep screenshots out of timed runs. Confirm the game still checks `ZNetScene.IsAreaReady` and `ZoneSystem.FindFloor` before an early arrival. In multiplayer, expect the original timing and a tunnel only on the travelling player's screen.
 
