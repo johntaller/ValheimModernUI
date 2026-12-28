@@ -20,7 +20,7 @@ internal sealed class Artwork : IDisposable
                 "reticle", "player-marker", "meter-fill", "quality-star", "pickup-ring", "disc",
                 "radial-shadow", "map-ornament", "shelter", "campfire", "weight", "player-portrait", "pill",
                 "map-ring", "wind", "glow", "food-empty", "locate-player", "pin-player", "pvp-swords", "build-hammer",
-                "main-menu-banner", "portal-stream", "portal-horizon" })
+                "main-menu-banner", "portal-stream", "portal-horizon", "portal-stone", "portal-runes" })
                 Load(name, Path.Combine(directory, name + ".png"), log);
 
             foreach (string name in new[] { "toogle-button-off", "toogle-button-on", "button-long", "button-simple", "icon-arrow", "icon-backpack", "icon-bin",
@@ -53,7 +53,7 @@ internal sealed class Artwork : IDisposable
     {
         bool svgArtwork = name.StartsWith("uikit.", StringComparison.Ordinal);
         // Keep the SVG coverage on diagonals when the button or icon is drawn below its source size.
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, svgArtwork || name is "map-ring" or "portal-stream" or "portal-horizon");
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, svgArtwork || name == "map-ring");
         try
         {
             if (!ImageConversion.LoadImage(texture, png, true)) throw new InvalidDataException("Invalid PNG");
@@ -66,7 +66,8 @@ internal sealed class Artwork : IDisposable
             if (texture.width <= border.x + border.z || texture.height <= border.y + border.w)
                 throw new InvalidDataException("Image too small for its slice borders");
             texture.wrapMode = name == "portal-stream" ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
-            texture.filterMode = svgArtwork || name == "portal-stream" ? FilterMode.Trilinear : FilterMode.Bilinear;
+            texture.filterMode = name.StartsWith("portal-", StringComparison.Ordinal) ? FilterMode.Point
+                : svgArtwork ? FilterMode.Trilinear : FilterMode.Bilinear;
             // The supplied toggle art has 74 transparent pixels on its right edge.
             int width = name.StartsWith("uikit.toogle-button-", StringComparison.Ordinal) &&
                 texture.width == 433 && texture.height == 192 ? 359 : texture.width;

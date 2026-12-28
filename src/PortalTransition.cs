@@ -103,9 +103,10 @@ internal sealed class PortalTransition
             canvas.sortingOrder = 1000;
             var tunnel = Layer<PortalTunnel>("Tunnel");
             tunnel.texture = artwork["portal-stream"].texture;
-            var horizon = ItemUi.Image(overlay.transform, "Horizon", artwork["portal-horizon"]);
-            var rays = Layer<PortalStreaks>("Sparks");
-            rays.texture = artwork["glow"].texture;
+            bool stone = source && Utils.GetPrefabName(source.gameObject) == "portal_stone";
+            var horizon = ItemUi.Image(overlay.transform, "Horizon", artwork[stone ? "portal-stone" : "portal-horizon"]);
+            var runes = Layer<PortalRunes>("Runes");
+            runes.texture = artwork["portal-runes"].texture;
             var pull = Layer<PortalPull>("Entrance");
             Capture(pull);
             float start = Time.unscaledTime;
@@ -128,11 +129,10 @@ internal sealed class PortalTransition
                     }
                 }
                 var center = tunnel.Animate(age, focus, enter, exit);
-                float size = Screen.height * (0.62f + 0.018f * Mathf.Sin(age * 3f) + 2.8f * exit * exit);
                 horizon.rectTransform.anchoredPosition = center;
-                horizon.rectTransform.sizeDelta = new Vector2(size, size);
-                horizon.canvasRenderer.SetAlpha(1f - exit);
-                rays.Animate(age, center, exit);
+                horizon.rectTransform.sizeDelta = Vector2.one * tunnel.GateSize;
+                horizon.canvasRenderer.SetAlpha(1f - Mathf.SmoothStep(0f, 1f, (exit - 0.22f) / 0.74f));
+                runes.Animate(age, center, exit);
                 yield return null;
             }
         }
