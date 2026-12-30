@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace ValheimNewUI;
 
-[BepInPlugin("local.valheimnewui.vitals", "Valheim Modern UI", "0.3.2")]
+[BepInPlugin("local.valheimnewui.vitals", "Valheim Modern UI", "0.3.3")]
 public sealed class Plugin : BaseUnityPlugin
 {
     private static Plugin instance;

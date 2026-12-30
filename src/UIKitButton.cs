@@ -12,6 +12,8 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
     private static readonly Color RestingFace = new(0.78f, 0.82f, 0.82f);
     private Button control;
     private UIKitImage face, icon;
+    private HorizontalLayoutGroup row;
+    private LayoutElement iconLayout;
     private bool longButton, fixedWidth;
     private float iconHeightRatio, iconOffsetX, hoverAmount;
     private bool hovered;
@@ -25,8 +27,9 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
     internal static UIKitButton Simple(Button button, Artwork art, Sprite sprite = null, float iconSize = DefaultIconSize,
         float iconOffsetX = 0) => Attach(button, art.UiKit("button-simple"), false, iconSize, sprite, iconOffsetX: iconOffsetX);
 
-    internal static UIKitButton Long(Button button, Artwork art, TMP_Text label, Sprite sprite = null) =>
-        Attach(button, art.UiKit("button-long"), true, 0.45f, sprite, label);
+    internal static UIKitButton Long(Button button, Artwork art, TMP_Text label, Sprite sprite = null,
+        bool fixedWidth = false, float iconSize = 0.45f) =>
+        Attach(button, art.UiKit("button-long"), true, iconSize, sprite, label, fixedWidth: fixedWidth);
 
     // Settings rows already allocate a fixed width and own the label layout.
     internal static UIKitButton Long(Button button, Artwork art) =>
@@ -56,13 +59,6 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
             node.anchorMin = new Vector2(0.5f, 0);
             node.anchorMax = new Vector2(0.5f, 1);
             node.anchoredPosition = node.sizeDelta = Vector2.zero;
-            var row = node.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.childAlignment = TextAnchor.MiddleCenter;
-            row.childControlWidth = true;
-            row.childControlHeight = false;
-            row.childForceExpandWidth = row.childForceExpandHeight = false;
-            row.spacing = 7;
-
             var fitter = node.gameObject.AddComponent<ContentSizeFitter>();
             fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
         }
@@ -72,9 +68,16 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
         skin.icon = slot.gameObject.AddComponent<UIKitImage>();
         skin.icon.preserveAspect = true;
         skin.icon.raycastTarget = false;
-        if (fit && !fixedWidth) slot.gameObject.AddComponent<LayoutElement>();
         if (label)
         {
+            var row = skin.row = node.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.childAlignment = TextAnchor.MiddleCenter;
+            row.childControlWidth = true;
+            row.childControlHeight = false;
+            row.childForceExpandWidth = row.childForceExpandHeight = false;
+            row.spacing = 7;
+            skin.iconLayout = slot.gameObject.AddComponent<LayoutElement>();
+
             label.rectTransform.SetParent(node, false);
             label.rectTransform.anchorMin = label.rectTransform.anchorMax = Vector2.up;
             label.rectTransform.localScale = Vector3.one;
@@ -122,15 +125,15 @@ internal sealed class UIKitButton : MonoBehaviour, IPointerEnterHandler, IPointe
             // The sprite's full height is one tile, so the two sloped ends keep their proportions.
             float tileScale = face.sprite.rect.height / (rect.height * face.pixelsPerUnit);
             if (!Mathf.Approximately(face.pixelsPerUnitMultiplier, tileScale)) face.pixelsPerUnitMultiplier = tileScale;
-            if (fixedWidth) return;
-            var group = GetComponent<HorizontalLayoutGroup>();
-            int padding = Mathf.CeilToInt(face.sprite.border.x / face.sprite.rect.height * rect.height) + 7;
-            if (group.padding.left != padding || group.padding.right != padding)
-                group.padding = new RectOffset(padding, padding, 0, 0);
-            var slot = icon.GetComponent<LayoutElement>();
-            if (!Mathf.Approximately(slot.preferredWidth, slotSize)) slot.preferredWidth = slotSize;
+            if (!row) return;
+            int padding = Mathf.CeilToInt(face.sprite.border.x / face.sprite.rect.height * rect.height);
+            if (!fixedWidth) padding += 7;
+            if (row.padding.left != padding || row.padding.right != padding)
+                row.padding = new RectOffset(padding, padding, 0, 0);
+            if (!Mathf.Approximately(iconLayout.preferredWidth, slotSize)) iconLayout.preferredWidth = slotSize;
             SetHeight(icon.rectTransform, slotSize);
             if (label) SetHeight(label.rectTransform, rect.height);
+            if (fixedWidth) return;
 
             var buttonRect = (RectTransform)control.transform;
             // Keep the native button's navigation bounds in sync with its content-driven face.
