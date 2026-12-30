@@ -46,11 +46,8 @@ internal sealed class LorePage
     private int revision;
     private readonly Image illustration;
     private readonly Button markRead;
-    private readonly TMP_Text[] labels = new TMP_Text[4];
-    private readonly GoldFrame[] frames = new GoldFrame[4];
-    private readonly HudSparks[] sparks = new HudSparks[4];
     private readonly HashSet<string>[] unseen = new HashSet<string>[4];
-    private readonly Button[] sections = new Button[4];
+    private readonly InventoryTab[] sections = new InventoryTab[4];
     private readonly List<Image> rowButtons = new();
     private readonly List<Entry> entries = new();
     private readonly string[] selections = new string[4];
@@ -73,12 +70,8 @@ internal sealed class LorePage
         for (int i = 0; i < sections.Length; i++)
         {
             var value = (Section)i;
-            sections[i] = MenuStyle.Button(tabs, art, font, Title(value), () => SelectSection(value), out var label, 15);
-            labels[i] = label;
-            label.richText = true;
+            sections[i] = new InventoryTab(tabs, art, font, style, Title(value), () => SelectSection(value));
             unseen[i] = new HashSet<string>(StringComparer.Ordinal);
-            frames[i] = GoldFrame.Create(sections[i].transform, true);
-            sparks[i] = HudSparks.Create(sections[i].transform, "KnowledgeSparks", 100, 34, 24);
         }
 
         var columns = ItemUi.Rect(Root, "Columns");
@@ -134,9 +127,6 @@ internal sealed class LorePage
             foreach (var e in entries)
                 if (e.Highlight && !NewDiscoveries.Has(e.Id)) e.Highlight.gameObject.SetActive(false);
         }
-        for (int i = 0; i < sections.Length; i++)
-            if (unseen[i].Count > 0)
-                sparks[i].Animate(Time.unscaledTime, ItemUi.Accent, frames[i].rectTransform.rect.width * 0.43f, 12);
         if (readerWidth != reader.Content.rect.width) LayoutReader(false);
     }
 
@@ -157,7 +147,7 @@ internal sealed class LorePage
         entries.Sort((a, b) => a.Order != b.Order ? b.Order.CompareTo(a.Order) :
             StringComparer.CurrentCultureIgnoreCase.Compare(a.Title, b.Title));
         for (int i = 0; i < sections.Length; i++)
-            ((Image)sections[i].targetGraphic).sprite = art[i == (int)section ? "selected" : "button"];
+            sections[i].SetSelected(i == (int)section);
         UpdateCounts();
         JournalUi.Clear(index.Content);
         rowButtons.Clear();
@@ -203,12 +193,7 @@ internal sealed class LorePage
         }
         revision = NewDiscoveries.Revision;
         for (int i = 0; i < sections.Length; i++)
-        {
-            int count = unseen[i].Count;
-            labels[i].text = Title((Section)i) + (count > 0 ? $" <color=#FFCC62>{count}</color>" : "");
-            frames[i].gameObject.SetActive(count > 0);
-            sparks[i].gameObject.SetActive(count > 0);
-        }
+            sections[i].SetUnread(unseen[i].Count);
         markRead.interactable = unseen[(int)section].Count > 0;
     }
 

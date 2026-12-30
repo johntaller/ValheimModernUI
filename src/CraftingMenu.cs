@@ -38,11 +38,8 @@ internal sealed class CraftingMenu : IDisposable
     private FoodStat foodSort;
     private readonly CharacterPage sheet;
     private readonly JournalScroll report;
-    private readonly TextMeshProUGUI reportText, loreLabel;
+    private readonly TextMeshProUGUI reportText;
     private readonly Button journalButton, statsButton;
-    private readonly HudSparks sparks;
-    private readonly GoldFrame loreFrame;
-    private int shownUnread = -1;
     private readonly PlayersPage playersPage;
     private readonly LorePage lore;
     private readonly SkillsPage skills;
@@ -52,7 +49,7 @@ internal sealed class CraftingMenu : IDisposable
     private readonly RecipePins pins;
     private int pinRevision = -1;
     private readonly CraftingLayout layout;
-    private readonly Button[] buttons;
+    private readonly InventoryTab[] buttons;
     private readonly List<RectTransform> recipeRows = new();
     private readonly float spacing;
     private readonly float recipeBaseHeight;
@@ -128,7 +125,7 @@ internal sealed class CraftingMenu : IDisposable
         identity.richText = false;
         Put(identity.rectTransform, 17, 9, 17, 27);
 
-        buttons = new Button[7];
+        buttons = new InventoryTab[7];
         var nav = ItemUi.Rect(tabs, "Tabs");
         ItemUi.Stretch(nav, new Vector2(15, 13), new Vector2(-15, -43));
         nav.gameObject.AddComponent<VerticalLayoutGroup>().spacing = 6;
@@ -142,22 +139,12 @@ internal sealed class CraftingMenu : IDisposable
         for (int i = 0; i < buttons.Length; i++)
         {
             var page = (Page)i;
-            buttons[i] = MenuStyle.Button(rows[i / 4], art, font, PageTitle(page), () => Open(page), out var caption);
-            var icon = ItemUi.Image(buttons[i].transform, "TabIcon", art.UiKit("icon-" + page.ToString().ToLowerInvariant()));
-            icon.color = ItemUi.Accent;
-            icon.preserveAspect = true;
-            icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = new Vector2(0, 0.5f);
-            icon.rectTransform.anchoredPosition = new Vector2(15, 0);
-            icon.rectTransform.sizeDelta = new Vector2(19, 19);
-            caption.rectTransform.offsetMin = new Vector2(26, 0);
-            if (page == Page.Lore) { loreLabel = caption; caption.richText = true; }
-            if (page == Page.Achievements && !gui.m_achievementsPanel) buttons[i].interactable = false;
+            var icon = art.UiKit("icon-" + page.ToString().ToLowerInvariant());
+            buttons[i] = new InventoryTab(rows[i / 4], art, font, style, PageTitle(page), () => Open(page), icon);
+            if (page == Page.Achievements && !gui.m_achievementsPanel) buttons[i].Button.interactable = false;
         }
-        var loreTab = buttons[(int)Page.Lore].transform;
-        loreFrame = GoldFrame.Create(loreTab, true);
-        sparks = HudSparks.Create(loreTab, "KnowledgeSparks", 100, 34, 24);
         originalDefault = gui.m_uiGroups.Length > 2 && gui.m_uiGroups[2] ? gui.m_uiGroups[2].m_defaultElement : null;
-        if (gui.m_uiGroups.Length > 2 && gui.m_uiGroups[2]) gui.m_uiGroups[2].m_defaultElement = buttons[0].gameObject;
+        if (gui.m_uiGroups.Length > 2 && gui.m_uiGroups[2]) gui.m_uiGroups[2].m_defaultElement = buttons[0].Button.gameObject;
 
         content.gameObject.SetActive(false);
 
@@ -357,20 +344,6 @@ internal sealed class CraftingMenu : IDisposable
         return button;
     }
 
-    private void RefreshKnowledge()
-    {
-        int count = NewDiscoveries.Count;
-        if (count != shownUnread)
-        {
-            shownUnread = count;
-            loreFrame.gameObject.SetActive(count > 0);
-            sparks.gameObject.SetActive(count > 0);
-            loreLabel.text = PageTitle(Page.Lore) + (count > 0 ? $" <color=#FFCC62>{count}</color>" : "");
-        }
-        if (count > 0)
-            sparks.Animate(Time.unscaledTime, ItemUi.Accent, loreFrame.rectTransform.rect.width * 0.43f, 12);
-    }
-
     private void Open(Page page)
     {
         if (selected == page && !report.Root.gameObject.activeSelf) return;
@@ -394,12 +367,12 @@ internal sealed class CraftingMenu : IDisposable
         playersPage.Root.gameObject.SetActive(selected == Page.Players);
         title.text = PageTitle(selected);
         for (int i = 0; i < buttons.Length; i++)
-            ((Image)buttons[i].targetGraphic).sprite = art[(Page)i == selected ? "selected" : "button"];
+            buttons[i].SetSelected((Page)i == selected);
         if (crafting || !player) return;
 
         switch (selected)
         {
-            case Page.Skills: skills.Open(player, buttons[(int)Page.Skills]); break;
+            case Page.Skills: skills.Open(player, buttons[(int)Page.Skills].Button); break;
             case Page.Lore: lore.Open(player); break;
             case Page.Trophies: trophies.Open(player); break;
             case Page.Achievements: achievements?.Open(player); break;
@@ -444,7 +417,7 @@ internal sealed class CraftingMenu : IDisposable
             pendingFilter = true;
             ApplyPage();
         }
-        RefreshKnowledge();
+        buttons[(int)Page.Lore].SetUnread(NewDiscoveries.Count);
         identity.text = player.GetPlayerName();
         if (selected == Page.Trophies) trophies.Refresh();
         if (selected == Page.Lore && !report.Root.gameObject.activeSelf) lore.Refresh();
