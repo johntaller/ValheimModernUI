@@ -195,6 +195,7 @@ public sealed class Plugin : BaseUnityPlugin
         }
         if (themeChanged) ApplyTheme();
         playerCards?.Refresh(theme.Enabled && harmony != null);
+        LivePlayerMap.Refresh(theme.Enabled && harmony != null);
         if (harmony != null) EquipmentInventory.Refresh(theme.Enabled && !failedHud);
         if (harmony != null) QuickSlotKeys.EnsureDefaults();
     }
@@ -344,6 +345,7 @@ public sealed class Plugin : BaseUnityPlugin
         if (updateCheck != null) StopCoroutine(updateCheck);
         updateCheck = null;
         playerCards?.Refresh(false);
+        LivePlayerMap.Refresh(false);
         updateNotice?.Dispose();
         ReleaseMenus();
         Release();
