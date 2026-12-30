@@ -433,7 +433,9 @@ internal sealed class SettingsPageView
     private void SliderControl(Item item, RectTransform area)
     {
         var slider = (Slider)item.Selectable;
-        Pin(item.Control, 0, SliderWidth, 20);
+        // The native graphics warning sits just beyond the slider. Reserve its space
+        // even while hidden so the handle stays put when a warning appears.
+        Pin(item.Control, 0, item.Control.Find("Info/Warning") ? SliderWidth - 28 : SliderWidth, 20);
         var background = item.Control.Find("Background") as RectTransform;
         if (background)
         {
