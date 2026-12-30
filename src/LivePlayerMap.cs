@@ -102,7 +102,7 @@ internal static class LivePlayerMap
 
     private sealed class Track
     {
-        internal Vector3 Position, Sample, From, To;
+        internal Vector3 Position, Sample, From, To, Bend;
         internal float Received = -100, Progress = 1;
         internal bool Initialized;
         private float start, duration, holdUntil, lastLive = -100;
@@ -113,6 +113,9 @@ internal static class LivePlayerMap
         {
             From = Position;
             To = target;
+            // Keep the arc on the same side of the route in both directions.
+            var delta = To - From;
+            Bend = new Vector3(-delta.z, 0, delta.x) * (delta.x < 0 || (delta.x == 0 && delta.z < 0) ? -0.18f : 0.18f);
             start = Time.unscaledTime;
             duration = Mathf.Clamp(Mathf.Sqrt(Utils.DistanceXZ(From, To)) * 0.065f, 0.65f, 3.9f);
             Progress = 0;
@@ -145,7 +148,8 @@ internal static class LivePlayerMap
             if (Progress < 1)
             {
                 Progress = Mathf.Clamp01((now - start) / duration);
-                return Position = Vector3.Lerp(From, To, Mathf.SmoothStep(0, 1, Progress));
+                float t = Mathf.SmoothStep(0, 1, Progress);
+                return Position = Vector3.Lerp(From, To, t) + Bend * PortalBeam.Arc(t);
             }
             if ((target - Position).sqrMagnitude < 0.0004f) return Position = target;
             return Position = Vector3.Lerp(Position, target, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 16));
@@ -196,7 +200,7 @@ internal static class LivePlayerMap
             var image = big ? __instance.m_mapImageLarge : __instance.m_mapImageSmall;
             if (big && !large) large = PortalBeam.Create(image.rectTransform, false);
             var beam = big ? large : Small;
-            if (beam) beam.Add(__instance, image.uvRect, track.From, track.To, track.Position, track.Progress);
+            if (beam) beam.Add(__instance, image.uvRect, track.From, track.To, track.Bend, track.Progress);
         }
     }
 

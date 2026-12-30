@@ -10,7 +10,7 @@ internal sealed class PortalBeam : MaskableGraphic
     private delegate void Project(Minimap map, Vector3 position, out float x, out float y);
     private static readonly Project WorldToMap = AccessTools.MethodDelegate<Project>(
         AccessTools.Method(typeof(Minimap), "WorldToMapPoint"));
-    private readonly List<(Vector2 from, Vector2 to, Vector2 head, float fade)> lines = new();
+    private readonly List<(Vector2 from, Vector2 to, Vector2 bend, float progress)> lines = new();
     private bool round;
 
     internal static PortalBeam Create(RectTransform parent, bool round)
@@ -30,7 +30,7 @@ internal sealed class PortalBeam : MaskableGraphic
         SetVerticesDirty();
     }
 
-    internal void Add(Minimap map, Rect uv, Vector3 from, Vector3 to, Vector3 head, float progress)
+    internal void Add(Minimap map, Rect uv, Vector3 from, Vector3 to, Vector3 bend, float progress)
     {
         if (uv.width <= 0 || uv.height <= 0) return;
         Vector2 Point(Vector3 position)
@@ -38,77 +38,116 @@ internal sealed class PortalBeam : MaskableGraphic
             WorldToMap(map, position, out float x, out float y);
             return (new Vector2(x, y) - uv.min) / uv.size;
         }
-        lines.Add((Point(from), Point(to), Point(head), Mathf.Clamp01(6 * Mathf.Min(progress, 1 - progress))));
+        var origin = Point(from);
+        lines.Add((origin, Point(to), Point(from + bend) - origin, progress));
         SetVerticesDirty();
     }
+
+    internal static float Arc(float t) => 4 * t * (1 - t);
 
     protected override void OnPopulateMesh(VertexHelper mesh)
     {
         mesh.Clear();
-        var rect = rectTransform.rect;
+        Rect rect = rectTransform.rect;
+        float scale = round ? 0.75f : 1;
+        float time = Time.unscaledTime;
         foreach (var line in lines)
         {
             Vector2 a = rect.min + line.from * rect.size;
-            Vector2 b = rect.min + line.to * rect.size;
-            Vector2 head = rect.min + line.head * rect.size;
-            Vector2 axis = (b - a).normalized;
-            if (axis == Vector2.zero) continue;
-            float lo = 0, hi = (b - a).magnitude;
-            if (round)
-            {
-                float radius = rect.width * 0.46f;
-                float center = Vector2.Dot(rect.center - a, axis);
-                float span = radius * radius - (a + axis * center - rect.center).sqrMagnitude;
-                if (span <= 0) continue;
-                float half = Mathf.Sqrt(span);
-                lo = Mathf.Max(lo, center - half);
-                hi = Mathf.Min(hi, center + half);
-            }
-            else if (!Clip(a.x, axis.x, rect.xMin, rect.xMax, ref lo, ref hi) ||
-                     !Clip(a.y, axis.y, rect.yMin, rect.yMax, ref lo, ref hi)) continue;
+            Vector2 delta = (line.to - line.from) * rect.size;
+            Vector2 bend = line.bend * rect.size;
+            float length = delta.magnitude;
+            if (length < 1) continue;
+
+            // Project the viewport onto the chord so a long trip at high zoom
+            // costs the same as a short one. Include any non-square UV stretch.
+            Vector2 dir = delta / length;
+            float center = Vector2.Dot(rect.center - a, dir);
+            float reach = Mathf.Abs(dir.x) * rect.width * 0.5f + Mathf.Abs(dir.y) * rect.height * 0.5f
+                + Mathf.Abs(Vector2.Dot(bend, dir));
+            float lo = Mathf.Max(0, center - reach);
+            float hi = Mathf.Min(length, center + reach);
             if (hi <= lo) continue;
-
-            float scale = round ? 0.65f : 1;
-            Vector2 normal = new Vector2(-axis.y, axis.x) * scale;
-            float peak = Vector2.Dot(head - a, axis);
-            float width = 60 * scale;
-            int first = mesh.currentVertCount;
-            Slice(lo);
-            if (peak - width > lo && peak - width < hi) Slice(peak - width);
-            if (peak > lo && peak < hi) Slice(peak);
-            if (peak + width > lo && peak + width < hi) Slice(peak + width);
-            Slice(hi);
-
-            void Slice(float distance)
+            int steps = Mathf.Clamp(Mathf.CeilToInt((hi - lo) / (5 * scale)), 12, 144);
+            float fade = Mathf.Clamp01(7 * Mathf.Min(line.progress, 1 - line.progress));
+            float peak = Mathf.SmoothStep(0, 1, line.progress) * length;
+            bool connected = false;
+            for (int i = 0; i <= steps; i++)
             {
-                float pulse = Mathf.Clamp01(1 - Mathf.Abs(distance - peak) / width);
-                Vector2 p = a + axis * distance;
-                Vector2 n = normal * (1 + pulse * 0.65f);
-                float alpha = line.fade * (0.46f + pulse * 0.5f);
-                Color rim = new Color(1, 0.22f, 0.05f, 0);
-                Color glow = new Color(1, 0.44f, 0.12f, alpha * 0.65f);
-                int start = mesh.currentVertCount;
-                mesh.AddVert(p - n * 4, rim, Vector2.zero);
-                mesh.AddVert(p - n, glow, Vector2.zero);
-                mesh.AddVert(p, new Color(1, 0.92f, 0.73f, alpha), Vector2.zero);
-                mesh.AddVert(p + n, glow, Vector2.zero);
-                mesh.AddVert(p + n * 4, rim, Vector2.zero);
-                if (start == first) return;
-                for (int i = start; i < start + 4; i++)
+                float distance = Mathf.Lerp(lo, hi, (float)i / steps);
+                float t = distance / length;
+                Vector2 p = a + delta * t + bend * Arc(t);
+                float edge = Edge(rect, p);
+                if (edge < 1)
                 {
-                    mesh.AddTriangle(i - 5, i - 4, i);
-                    mesh.AddTriangle(i, i - 4, i + 1);
+                    connected = false;
+                    continue;
                 }
+                Vector2 tangent = (delta + bend * (4 - 8 * t)).normalized;
+                Vector2 normal = new Vector2(-tangent.y, tangent.x) * Mathf.Min(scale, edge / 8);
+                float pulse = Mathf.Clamp01(1 - Mathf.Abs(distance - peak) / (60 * scale));
+                float phase = distance / (14 * scale) - time * 5;
+                float alpha = fade * Mathf.Clamp01(edge / 8) * (0.62f + 0.38f * pulse);
+                float spread = Mathf.Min(1, Mathf.Min(distance, length - distance) / 18);
+                float weave = Mathf.Sin(phase) * spread * (4 + 2 * pulse);
+
+                // Two fine strands cross the amber core in opposite phases.
+                int column = 0;
+                Color rim = new Color(1, 0.16f, 0.02f, 0);
+                Color glow = new Color(1, 0.39f, 0.07f, alpha * 0.65f);
+                float width = 1 + pulse * 0.55f;
+                Vertex(-5 * width, rim);
+                Vertex(-width, glow);
+                Vertex(0, new Color(1, 0.94f, 0.76f, alpha));
+                Vertex(width, glow);
+                Vertex(5 * width, rim);
+                Strand(weave, new Color(1, 0.72f, 0.28f, alpha * 0.86f));
+                Strand(-weave, new Color(1, 0.36f, 0.08f, alpha * 0.75f));
+                connected = true;
+
+                void Strand(float offset, Color color)
+                {
+                    Vertex(offset - 1, rim);
+                    Vertex(offset, color);
+                    Vertex(offset + 1, rim);
+                }
+
+                void Vertex(float offset, Color color)
+                {
+                    mesh.AddVert(p + normal * offset, color, Vector2.zero);
+                    if (connected && column != 0 && column != 5 && column != 8) PortalTunnel.Join(mesh, 11);
+                    column++;
+                }
+            }
+
+            // Small travelling flecks, spaced in map pixels rather than world metres.
+            float spacing = 44 * scale;
+            for (float d = lo + Mathf.Repeat(time * 32 * scale - lo, spacing); d < hi; d += spacing)
+            {
+                float t = d / length;
+                Vector2 tangent = (delta + bend * (4 - 8 * t)).normalized;
+                Vector2 normal = new(-tangent.y, tangent.x);
+                float phase = d / spacing * 2.4f - time;
+                Vector2 p = a + delta * t + bend * Arc(t) + normal * (Mathf.Sin(phase) * 7 * scale);
+                if (Edge(rect, p) < 4) continue;
+                float light = fade * (0.6f + 0.4f * Mathf.Cos(phase * 2));
+                Color gold = new Color(1, 0.84f, 0.42f, light);
+                Color ember = new Color(1, 0.34f, 0.06f, 0);
+                int start = mesh.currentVertCount;
+                mesh.AddVert(p - tangent * (4 * scale), ember, Vector2.zero);
+                mesh.AddVert(p + normal * scale, gold, Vector2.zero);
+                mesh.AddVert(p + tangent * (2 * scale), ember, Vector2.zero);
+                mesh.AddVert(p - normal * scale, gold, Vector2.zero);
+                mesh.AddTriangle(start, start + 1, start + 3);
+                mesh.AddTriangle(start + 1, start + 2, start + 3);
             }
         }
     }
 
-    private static bool Clip(float origin, float direction, float min, float max, ref float lo, ref float hi)
+    private float Edge(Rect rect, Vector2 p)
     {
-        if (Mathf.Abs(direction) < 0.000001f) return origin >= min && origin <= max;
-        float a = (min - origin) / direction, b = (max - origin) / direction;
-        lo = Mathf.Max(lo, Mathf.Min(a, b));
-        hi = Mathf.Min(hi, Mathf.Max(a, b));
-        return lo < hi;
+        Vector2 offset = p - rect.center;
+        return round ? rect.width * 0.46f - offset.magnitude :
+            Mathf.Min(rect.width * 0.5f - Mathf.Abs(offset.x), rect.height * 0.5f - Mathf.Abs(offset.y));
     }
 }
