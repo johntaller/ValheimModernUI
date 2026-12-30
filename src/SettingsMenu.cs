@@ -20,15 +20,20 @@ internal sealed class SettingsMenu : IDisposable
     private readonly MenuStyle style;
     private readonly Artwork art;
     private readonly TabHandler handler;
-    private readonly RectTransform frame, headingBar, modernPage;
+    private readonly RectTransform frame, rail, bodyPanel, headingBar, modernPage;
     private readonly SettingsPageView[] pages;
     private readonly string[] names;
-    private readonly TextMeshProUGUI heading;
+    private readonly TextMeshProUGUI heading, previewLabel;
+    private readonly TMP_Text backCaption, applyCaption;
+    private readonly string backText, applyText;
+    private readonly string cancel = MenuStyle.Translate("Cancel", "Отмена");
+    private readonly string apply = MenuStyle.Translate("Apply", "Применить");
     private int selected = -1, railSelected = -1;
     private float nextScan;
     private readonly System.Collections.Generic.HashSet<Button> placedBacks = new();
 
     internal Settings Owner { get; }
+    internal LiveGraphicsMenu Live { get; private set; }
     private readonly TMP_FontAsset brand;
 
     internal SettingsMenu(Settings settings, Artwork art)
@@ -56,13 +61,11 @@ internal sealed class SettingsMenu : IDisposable
         title.fontStyle = FontStyles.Normal;
         CraftingMenu.Put(title.rectTransform, 18, 8, 18, 34);
 
-        var rail = ItemUi.Rect(frame, "CategoryRail");
-        rail.anchorMin = Vector2.zero;
-        rail.anchorMax = Vector2.up;
-        rail.offsetMin = new Vector2(14, 54);
-        rail.offsetMax = new Vector2(194, -50);
-        var bodyPanel = ItemUi.Image(frame, "SettingsBody", art["slot"]).rectTransform;
-        ItemUi.Stretch(bodyPanel, new Vector2(206, 54), new Vector2(-14, -50));
+        previewLabel = MenuStyle.Label(frame, "Preview", sans, MenuStyle.Translate("Live preview", "Предпросмотр"),
+            15, ItemUi.Muted, TextAlignmentOptions.MidlineRight);
+        CraftingMenu.Put(previewLabel.rectTransform, 200, 8, 20, 34);
+        rail = ItemUi.Rect(frame, "CategoryRail");
+        bodyPanel = ItemUi.Image(frame, "SettingsBody", art["slot"]).rectTransform;
 
         headingBar = ItemUi.Rect(bodyPanel, "Heading");
         CraftingMenu.Put(headingBar, 14, 4, 12, 32);
@@ -77,7 +80,6 @@ internal sealed class SettingsMenu : IDisposable
 
         pages = new SettingsPageView[handler.m_tabs.Count];
         names = new string[pages.Length];
-        int visibleTab = 0;
         for (int i = 0; i < pages.Length; i++)
         {
             var tab = handler.m_tabs[i];
@@ -96,7 +98,6 @@ internal sealed class SettingsMenu : IDisposable
             names[i] = label ? label.text : "";
             style.Remember(new MenuRect(rect).Restore);
             Move(rect, rail);
-            CraftingMenu.Put(rect, 0, visibleTab++ * 39, 0, 34);
             MenuStyle.StyleButton(button, art, style);
             var colors = button.colors;
             colors.disabledColor = Color.white;
@@ -112,9 +113,49 @@ internal sealed class SettingsMenu : IDisposable
             }
         }
 
-        FooterButton(NativeBack(settings), 160, primary: false);
-        FooterButton(NativeApply(settings), 20, primary: true);
+        backCaption = FooterButton(NativeBack(settings), 160, primary: false);
+        applyCaption = FooterButton(NativeApply(settings), 20, primary: true);
+        backText = backCaption?.text;
+        applyText = applyCaption?.text;
+        LayoutCategories(false);
         Refresh();
+    }
+
+    // Keep every tab reachable without covering the character in the middle of the scene.
+    private void LayoutCategories(bool compact)
+    {
+        previewLabel.gameObject.SetActive(compact);
+        if (!compact) RestoreCaptions();
+        const int columns = 4;
+        int rows = (rail.childCount + columns - 1) / columns;
+        if (compact) CraftingMenu.Put(rail, 14, 48, 14, rows * 39);
+        else
+        {
+            rail.anchorMin = Vector2.zero;
+            rail.anchorMax = Vector2.up;
+            rail.offsetMin = new Vector2(14, 54);
+            rail.offsetMax = new Vector2(194, -50);
+        }
+        ItemUi.Stretch(bodyPanel, new Vector2(compact ? 14 : 206, 54),
+            new Vector2(-14, compact ? -52 - rows * 39 : -50));
+        for (int i = 0; i < rail.childCount; i++)
+        {
+            var rect = (RectTransform)rail.GetChild(i);
+            if (!compact) CraftingMenu.Put(rect, 0, i * 39, 0, 34);
+            else
+            {
+                int row = i / columns;
+                int count = Math.Min(columns, rail.childCount - row * columns);
+                float step = (rail.rect.width + 6) / count;
+                ItemUi.TopLeft(rect, (i % columns) * step, row * 39, step - 6, 34);
+            }
+        }
+    }
+
+    private void RestoreCaptions()
+    {
+        if (backCaption) backCaption.text = backText;
+        if (applyCaption) applyCaption.text = applyText;
     }
 
     internal static TMP_FontAsset FindSans(Transform root)
@@ -173,8 +214,8 @@ internal sealed class SettingsMenu : IDisposable
             if (image.transform.IsChildOf(replacement) || image == plate || image.GetComponentInParent<Selectable>()) continue;
             bool tabPage = handler.m_tabs.Exists(tab => tab.m_page && image.transform.IsChildOf(tab.m_page));
             Rect bounds = image.rectTransform.rect;
-            if (!tabPage && bounds.width >= parent.rect.width * 0.65f &&
-                bounds.height >= parent.rect.height * 0.55f) style.Hide(image);
+            if (!tabPage && (image.name == "HeaderLine" || bounds.width >= parent.rect.width * 0.65f &&
+                bounds.height >= parent.rect.height * 0.55f)) style.Hide(image);
         }
         string settingsTitle = Localization.instance.Localize("$menu_settings");
         foreach (var label in parent.GetComponentsInChildren<TMP_Text>(true))
@@ -184,9 +225,9 @@ internal sealed class SettingsMenu : IDisposable
         }
     }
 
-    private void FooterButton(Button button, float right, bool primary)
+    private TMP_Text FooterButton(Button button, float right, bool primary)
     {
-        if (!button) return;
+        if (!button) return null;
         var rect = (RectTransform)button.transform;
         style.Remember(new MenuRect(rect).Restore);
         Move(rect, frame);
@@ -195,8 +236,13 @@ internal sealed class SettingsMenu : IDisposable
         rect.anchoredPosition = new Vector2(-right, 10);
         MenuStyle.StyleButton(button, art, style);
         var caption = button.GetComponentInChildren<TMP_Text>(true);
+        if (!caption) return null;
+        style.Remember(new MenuRect(caption.rectTransform).Restore);
+        ItemUi.Stretch(caption.rectTransform, new Vector2(10, 4), new Vector2(-10, -4));
         style.Font(caption, brand);
-        style.Text(caption, primary ? ItemUi.Accent : ItemUi.Ink, 17);
+        FitTab(caption);
+        style.Text(caption, primary ? ItemUi.Accent : ItemUi.Ink, 16);
+        return caption;
     }
 
     private static void Move(RectTransform rect, Transform parent)
@@ -210,6 +256,22 @@ internal sealed class SettingsMenu : IDisposable
     {
         if (!handler || !frame) return;
         int tab = ActiveTab();
+        if (Live == null && tab != selected && tab >= 0 && tab < pages.Length &&
+            Menu.instance && Player.m_localPlayer && UnifiedPopup.IsAvailable() &&
+            pages[tab]?.Page is { } page && page.TryGetComponent<Valheim.SettingsGui.GraphicsSettings>(out var graphics))
+            Live = new LiveGraphicsMenu(Owner, graphics, frame, art);
+        if (Live != null)
+        {
+            bool wasVisible = Live.Visible;
+            Live.Layout();
+            if (wasVisible != Live.Visible) LayoutCategories(Live.Visible);
+            // Localize rewrites the native captions when a dialog re-enables the buttons.
+            if (Live.Visible)
+            {
+                if (backCaption && backCaption.text != cancel) backCaption.text = cancel;
+                if (applyCaption && applyCaption.text != apply) applyCaption.text = apply;
+            }
+        }
         for (int i = 0; i < pages.Length; i++) pages[i]?.Refresh(i == tab);
         if (tab >= 0 && tab < pages.Length && tab != selected)
         {
@@ -286,6 +348,8 @@ internal sealed class SettingsMenu : IDisposable
 
     public void Dispose()
     {
+        if (Live?.Visible == true) RestoreCaptions();
+        Live?.Dispose();
         style.Dispose();
         foreach (var page in pages) page?.Dispose();
         ItemUi.Destroy(frame);

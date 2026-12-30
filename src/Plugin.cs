@@ -118,6 +118,12 @@ public sealed class Plugin : BaseUnityPlugin
     [HarmonyPatch]
     private static class SettingsPatch
     {
+        // Menu.OnSettings always instantiates a new window. A second one would take
+        // over Settings.instance and leave the first window visible without its skin.
+        [HarmonyPatch(typeof(Menu), nameof(Menu.OnSettings)), HarmonyPrefix]
+        private static bool OpenSettings(GameObject ___m_settingsInstance) =>
+            !instance || !instance.theme.Enabled || !___m_settingsInstance;
+
         [HarmonyPatch(typeof(Settings), "SetAvailableTabs"), HarmonyPrefix]
         private static void AddModernTab(Settings __instance)
         {
@@ -127,11 +133,24 @@ public sealed class Plugin : BaseUnityPlugin
                     plugin.Logger, plugin.ReloadConfig);
         }
 
-        [HarmonyPatch(typeof(Settings), nameof(Settings.OnOk)), HarmonyPrefix]
-        private static bool SaveModernTab(Settings __instance)
+        private static LiveGraphicsMenu LiveMenu(Settings settings)
         {
+            var menu = instance ? instance.settingsMenu : null;
+            return menu != null && menu.Owner == settings ? menu.Live : null;
+        }
+
+        [HarmonyPatch(typeof(Settings), nameof(Settings.OnBack)), HarmonyPrefix]
+        private static bool Cancel(Settings __instance) => LiveMenu(__instance)?.Confirm(save: false) ?? true;
+
+        [HarmonyPatch(typeof(Settings), nameof(Settings.OnOk)), HarmonyPrefix]
+        private static bool Apply(Settings __instance)
+        {
+            var live = LiveMenu(__instance);
+            if (live != null && !live.Confirm(save: true)) return false;
             var modern = ModernSettingsPage.Find(SettingsMenu.NativeTabs(__instance));
-            return !modern || modern.TrySave();
+            if (modern && !modern.TrySave()) return false;
+            live?.Commit();
+            return true;
         }
     }
 
@@ -179,6 +198,20 @@ public sealed class Plugin : BaseUnityPlugin
         if (harmony != null) QuickSlotKeys.EnsureDefaults();
     }
 
+    // Let the game finish updating its controls before previewing them, ahead of camera rendering.
+    private void LateUpdate()
+    {
+        if (settingsMenu?.Live == null || !settingsMenu.Owner) return;
+        try
+        {
+            settingsMenu.Live.Update();
+        }
+        catch (Exception ex)
+        {
+            FailSettings(settingsMenu.Owner, ex);
+        }
+    }
+
     private void BeforeCanvasRender()
     {
         if (theme.Enabled) PrepareMenus();
@@ -207,10 +240,20 @@ public sealed class Plugin : BaseUnityPlugin
         }
     }
 
+    private void FailSettings(Settings settings, Exception ex)
+    {
+        settingsMenu?.Dispose();
+        settingsMenu = null;
+        failedSettings = settings;
+        Logger.LogError($"Could not prepare settings: {ex}");
+    }
+
     private void PrepareMenus()
     {
         var settings = Settings.instance;
-        if (settingsMenu != null && settingsMenu.Owner != settings)
+        // A destroyed Unity object compares equal to null. Release its hidden HUD even
+        // when there isn't another Settings instance to replace it yet.
+        if (settingsMenu != null && (!settingsMenu.Owner || settingsMenu.Owner != settings))
         {
             settingsMenu.Dispose();
             settingsMenu = null;
@@ -224,10 +267,7 @@ public sealed class Plugin : BaseUnityPlugin
             }
             catch (Exception ex)
             {
-                settingsMenu?.Dispose();
-                settingsMenu = null;
-                failedSettings = settings;
-                Logger.LogError($"Could not prepare settings: {ex}");
+                FailSettings(settings, ex);
             }
         }
 
