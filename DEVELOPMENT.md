@@ -44,3 +44,9 @@ Test a restricted item in both directions. If the game refuses a trip, the ordin
 For manual verification in the isolated world, compare the same linked portals with both options off and on. Measure from an accepted teleport until `Player.IsTeleporting()` clears. Check whether the destination zone was already loaded before each run. Keep screenshots out of timed runs. Confirm the game still checks `ZNetScene.IsAreaReady` and `ZoneSystem.FindFloor` before an early arrival. In multiplayer, expect the original timing and a tunnel only on the travelling player's screen.
 
 After returning the test character to the starting position, let background location loading finish before closing the game. In Valheim 1.0.32 we reproduced a `LocationProxy.OnDestroy` exception during immediate shutdown even with all portal patches removed. Check the log for `Game - OnApplicationQuit` to distinguish shutdown errors from errors during travel.
+
+### Remote map markers
+
+With position sharing enabled, check the same remote pin on the round HUD and the large map. Walk in and out of streaming range. Nearby markers follow scene transforms. Beyond that range, two updated clients exchange up to eight position samples per second while moving and one per second at rest. A vanilla sender falls back to the game's public list outside streaming range. Toggle sharing off and verify the marker and any active beam disappear when the public list updates.
+
+Check a short trip and a trip between portals over 4 km apart. Measure from receipt of the destination to the pin reaching it. The animation lasts 0.65 to 3.9 seconds. Pan and zoom during the flight and switch map modes to check alignment and clipping. The beam should fade at arrival. Without a teleport event, a horizontal jump over 80 m is treated as a teleport, so a long gap in updates can also trigger the effect.

@@ -7,12 +7,13 @@ using UnityEngine;
 
 namespace ValheimNewUI;
 
-[BepInPlugin("local.valheimnewui.vitals", "Valheim Modern UI", "0.3.3")]
+[BepInPlugin("local.valheimnewui.vitals", "Valheim Modern UI", "0.3.4")]
 public sealed class Plugin : BaseUnityPlugin
 {
     private static Plugin instance;
     private string lastContent, lastReadError;
     private ThemeConfig themeConfig;
+    private ConfigEntry<bool> magicBarrier;
     private Theme theme;
     private volatile bool themeChanged;
     private float nextRead;
@@ -59,6 +60,8 @@ public sealed class Plugin : BaseUnityPlugin
             themeConfig = new ThemeConfig(Config, legacyPath, Logger);
             DeathRespawn.Configure(Config, artwork);
             PortalTransition.Configure(Config, artwork);
+            magicBarrier = Config.Bind("Gameplay", "MagicBarrier", true,
+                "Show the custom Staff of Protection barrier and durability effects for all players on this client.");
             try
             {
                 updateNotice = new UpdateNotice(Config, artwork, Logger);
@@ -195,6 +198,7 @@ public sealed class Plugin : BaseUnityPlugin
         }
         if (themeChanged) ApplyTheme();
         playerCards?.Refresh(theme.Enabled && harmony != null);
+        LivePlayerMap.Refresh(theme.Enabled && harmony != null);
         if (harmony != null) EquipmentInventory.Refresh(theme.Enabled && !failedHud);
         if (harmony != null) QuickSlotKeys.EnsureDefaults();
     }
@@ -202,6 +206,7 @@ public sealed class Plugin : BaseUnityPlugin
     // Let the game finish updating its controls before previewing them, ahead of camera rendering.
     private void LateUpdate()
     {
+        MagicBarrier.Refresh(theme.Enabled && magicBarrier.Value);
         if (settingsMenu?.Live == null || !settingsMenu.Owner) return;
         try
         {
@@ -339,11 +344,13 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void OnDisable()
     {
+        MagicBarrier.ReleaseAll();
         NativeMessagePatch.SetEnabled(false);
         Canvas.preWillRenderCanvases -= BeforeCanvasRender;
         if (updateCheck != null) StopCoroutine(updateCheck);
         updateCheck = null;
         playerCards?.Refresh(false);
+        LivePlayerMap.Refresh(false);
         updateNotice?.Dispose();
         ReleaseMenus();
         Release();

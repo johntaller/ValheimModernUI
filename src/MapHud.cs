@@ -30,7 +30,7 @@ internal sealed class MapHud : IDisposable
             foreach (var info in ZNet.instance.GetPlayerList())
             {
                 if (info.m_characterID != peer.Character || !info.m_publicPosition) continue;
-                Open(info.m_position);
+                Open(LivePlayerMap.Displayed(info));
                 break;
             }
         }
@@ -101,6 +101,7 @@ internal sealed class MapHud : IDisposable
         terrain = ItemUi.Rect(map, "MapTexture").gameObject.AddComponent<CircleMap>();
         terrain.raycastTarget = false;
         ItemUi.Stretch(terrain.rectTransform, Vector2.zero, Vector2.zero);
+        LivePlayerMap.Small = PortalBeam.Create(map, true);
         pinRoot = ItemUi.Rect(map, "Pins");
         ItemUi.Stretch(pinRoot, Vector2.zero, Vector2.zero);
         // Opaque, and above the map, so nothing of the map shows inside the small circle.
