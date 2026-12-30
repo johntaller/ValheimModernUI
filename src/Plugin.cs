@@ -27,6 +27,7 @@ public sealed class Plugin : BaseUnityPlugin
     private Settings failedSettings;
     private FejdStartup failedStartup;
     private Harmony harmony;
+    private readonly MagicBarrier barrier = new();
     private bool quitting;
 
     private void Awake()
@@ -202,6 +203,7 @@ public sealed class Plugin : BaseUnityPlugin
     // Let the game finish updating its controls before previewing them, ahead of camera rendering.
     private void LateUpdate()
     {
+        barrier.Refresh(theme.Enabled ? Player.m_localPlayer : null);
         if (settingsMenu?.Live == null || !settingsMenu.Owner) return;
         try
         {
@@ -339,6 +341,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void OnDisable()
     {
+        barrier.Release();
         NativeMessagePatch.SetEnabled(false);
         Canvas.preWillRenderCanvases -= BeforeCanvasRender;
         if (updateCheck != null) StopCoroutine(updateCheck);
