@@ -15,9 +15,9 @@ internal sealed class BarrierMesh
         vertices.Clear();
         colors.Clear();
         triangles.Clear();
-        var tint = Color.Lerp(new Color(1f, .52f, .84f), new Color(1f, .35f, .13f),
+        var tint = Color.Lerp(new Color(1f, .33f, .12f), new Color(1f, .10f, .035f),
             Mathf.SmoothStep(0, 1, (wear - .55f) / .35f));
-        var core = Color.Lerp(tint, Color.white, .55f);
+        var core = Color.Lerp(tint, new Color(1f, .85f, .52f), .62f);
 
         void Stroke(Vector2 a, Vector2 b, float width, Color color, float alpha)
         {
