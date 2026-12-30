@@ -58,6 +58,7 @@ public sealed class Plugin : BaseUnityPlugin
         {
             themeConfig = new ThemeConfig(Config, legacyPath, Logger);
             DeathRespawn.Configure(Config, artwork);
+            PortalTransition.Configure(Config, artwork);
             try
             {
                 updateNotice = new UpdateNotice(Config, artwork, Logger);

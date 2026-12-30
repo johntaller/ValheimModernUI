@@ -32,3 +32,15 @@ The build embeds all `shaders/*.bundle` files. Windows uses `location-negative.s
 ## In-game smoke tests
 
 Read [.agents/skills/valheim-local-multiplayer/SKILL.md](.agents/skills/valheim-local-multiplayer/SKILL.md) before running the test. With Steam running, use `python tools/local-multiplayer/run.py` on Windows or `python3 tools/local-multiplayer/run.py` on macOS. Use the same command with `--solo` to check the HUD and open and close the inventory on the host without opening a listener. The two-client run also checks that each HUD receives a remote player card and reports portrait availability. The first run needs space for two game copies. Further runs reuse them and refresh the mod and harness DLLs. Only DEVBLACKT and DEVBLACKT2 in the isolated local DEVWORLD are allowed. Never copy or change other saves.
+
+### Portal checks
+
+Both options under **Modern UI → Gameplay** default to on. `PortalTransition` replaces the distant teleport screen with a uGUI tunnel. `FastPortals` changes the timing of linked portals in single player. Short dungeon transitions keep their normal fade.
+
+The tunnel uses point-filtered textures and the game's uGUI material. The `portal-runes` atlas contains 16 runes, a square ember and a trail in one row. Both `portal_wood` and `portal_stone` use the same animated ring of light in the tunnel. Check that the physical frame disappears with the entrance view and that the destination opens inside the glow, including trips between the two portal types.
+
+Test a restricted item in both directions. If the game refuses a trip, the ordinary HUD and item restriction message should remain visible. For a permitted trip, check the pull at different camera distances. The scene and HUD should spiral into the portal's active glow from all sides. The opening should move smoothly to the screen centre as the runes fly outward. Verify HUD restoration at the destination.
+
+For manual verification in the isolated world, compare the same linked portals with both options off and on. Measure from an accepted teleport until `Player.IsTeleporting()` clears. Check whether the destination zone was already loaded before each run. Keep screenshots out of timed runs. Confirm the game still checks `ZNetScene.IsAreaReady` and `ZoneSystem.FindFloor` before an early arrival. In multiplayer, expect the original timing and a tunnel only on the travelling player's screen.
+
+After returning the test character to the starting position, let background location loading finish before closing the game. In Valheim 1.0.32 we reproduced a `LocationProxy.OnDestroy` exception during immediate shutdown even with all portal patches removed. Check the log for `Game - OnApplicationQuit` to distinguish shutdown errors from errors during travel.

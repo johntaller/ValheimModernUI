@@ -460,6 +460,7 @@ internal static class NativeMessagePatch
         if (enabled) return;
         HotSwap.Reset();
         DeathRespawn.Reset();
+        PortalTransition.Reset();
         Queue.Clear();
         Discoveries.Clear();
         owner = null;
