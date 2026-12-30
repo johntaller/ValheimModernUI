@@ -182,6 +182,7 @@ internal sealed class ModernSettingsPage : MonoBehaviour, ISettingsTab
         Add<string>(Theme, "Text", "HUD text color", "Цвет текста интерфейса");
 
         Header("Gameplay", "Игровой процесс");
+        Add<bool>(Gameplay, "MagicBarrier", "Staff of Protection barrier effect", "Новый эффект барьера посоха защиты");
         Add<bool>(Gameplay, "PortalTransition", "Portal light tunnel", "Световой тоннель в портале");
         Add<bool>(Gameplay, "FastPortals", "Faster portals (solo)", "Ускорить телепортацию (одиночная игра)");
         var fast = Add<bool>(Gameplay, "FastDeath", "Fast respawn (Experimental)", "Быстрое возрождение (Экспериментально)");

@@ -13,6 +13,7 @@ public sealed class Plugin : BaseUnityPlugin
     private static Plugin instance;
     private string lastContent, lastReadError;
     private ThemeConfig themeConfig;
+    private ConfigEntry<bool> magicBarrier;
     private Theme theme;
     private volatile bool themeChanged;
     private float nextRead;
@@ -59,6 +60,8 @@ public sealed class Plugin : BaseUnityPlugin
             themeConfig = new ThemeConfig(Config, legacyPath, Logger);
             DeathRespawn.Configure(Config, artwork);
             PortalTransition.Configure(Config, artwork);
+            magicBarrier = Config.Bind("Gameplay", "MagicBarrier", true,
+                "Show the custom Staff of Protection barrier and durability effects for all players on this client.");
             try
             {
                 updateNotice = new UpdateNotice(Config, artwork, Logger);
@@ -202,7 +205,7 @@ public sealed class Plugin : BaseUnityPlugin
     // Let the game finish updating its controls before previewing them, ahead of camera rendering.
     private void LateUpdate()
     {
-        MagicBarrier.Refresh(theme.Enabled);
+        MagicBarrier.Refresh(theme.Enabled && magicBarrier.Value);
         if (settingsMenu?.Live == null || !settingsMenu.Owner) return;
         try
         {
